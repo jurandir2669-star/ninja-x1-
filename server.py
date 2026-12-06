@@ -8,6 +8,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 ARMAS = {0: (14, 0.07), 1: (34, 0.38)}   # G36C, SL8 -> (dano no corpo, intervalo minimo em s). Tiro na cabeca = dano x2
 VITORIAS = 3                              # melhor de 5 rounds
 players, queue = {}, []
+pend = {}   # pedidos de amizade guardados ate a pessoa entrar no jogo
 
 
 class P:
@@ -138,8 +139,19 @@ async def ws_handler(req):
                 me = P(ws, code, str(m.get('name', 'Ninja'))[:14], fr)
                 players[code] = me
                 await me.send(t='ok')
+                for pm in pend.pop(code, []):
+                    await me.send(**pm)
             elif me is None:
                 continue
+            elif t in ('fq', 'fa'):   # pedido de amizade / aceite
+                to = str(m.get('to', ''))[:8].upper()
+                if not to or to == me.code:
+                    continue
+                msg = {'t': t, 'from': me.code, 'name': me.name}
+                if to in players:
+                    await players[to].send(**msg)
+                elif msg not in pend.setdefault(to, []):
+                    pend[to].append(msg)
             elif t == 'fr':
                 me.friends = set(fr)
             elif t == 'nm':
