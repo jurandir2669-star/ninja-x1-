@@ -15,6 +15,9 @@ VITORIAS = 3                              # melhor de 5 rounds
 USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
 SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro'}
 DEF_EQ = ['g36c_padrao', 'sl8_padrao']
+# Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
+STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
+role_of = lambda n: STAFF.get(str(n).lower(), '')
 players, rooms, dirty = {}, {}, set()
 
 
@@ -114,19 +117,23 @@ async def names(codes):
     for c in codes:
         a = await store.by_code(c)
         if a:
-            out.append({'code': c, 'name': a['name']})
+            out.append({'code': c, 'name': a['name'], 'role': role_of(a['user'])})
     return out
+
+
+def reqs_of(a):
+    return [{**r, 'role': role_of(r['name'])} for r in a['reqs']]
 
 
 async def full_snap(a):
     return {'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
-            'friends': await names(a['friends']), 'reqs': a['reqs']}
+            'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a)}
 
 
 # ------------------------------------------------------------------ jogador / sala / partida
 class P:
     def __init__(s, ws):
-        s.ws, s.acc, s.code, s.name = ws, None, '', ''
+        s.ws, s.acc, s.code, s.name, s.role = ws, None, '', '', ''
         s.state, s.room, s.match, s.idx, s.team, s.hp, s.last, s.inv = 'menu', None, None, -1, 0, 100, 0.0, {}
 
     async def send(s, **m):
@@ -141,7 +148,7 @@ async def toast(p, m):
 
 
 async def push_fl(p):
-    await p.send(t='fl', friends=await names(p.acc['friends']), reqs=p.acc['reqs'])
+    await p.send(t='fl', friends=await names(p.acc['friends']), reqs=reqs_of(p.acc))
 
 
 async def send_invs(p):
@@ -158,7 +165,7 @@ class Room:
 
     def state(s):
         return {'id': s.id, 'host': s.host.code, 'busy': bool(s.match),
-                'slots': [{'code': p.code, 'name': p.name} if p else None for p in s.slots]}
+                'slots': [{'code': p.code, 'name': p.name, 'role': p.role} if p else None for p in s.slots]}
 
     async def push(s):
         st = s.state()
@@ -186,7 +193,7 @@ class Match:
                 await q.send(**m)
 
     async def run(s):
-        info = [{'idx': q.idx, 'code': q.code, 'name': q.name, 'team': q.team} for q in s.pl]
+        info = [{'idx': q.idx, 'code': q.code, 'name': q.name, 'team': q.team, 'role': q.role} for q in s.pl]
         for q in s.pl:
             await q.send(t='match', players=info, you=q.idx)
         await asyncio.sleep(1)
@@ -320,7 +327,7 @@ async def room_invite(p, to):
         return await toast(p, 'Seu amigo está offline ou em partida.')
     if q.room is r:
         return
-    q.inv[r.id] = {'from': p.code, 'name': p.name}
+    q.inv[r.id] = {'from': p.code, 'name': p.name, 'role': p.role}
     await send_invs(q)
     await toast(q, p.name + ' te convidou para uma sala!')
     await toast(p, 'Convite enviado!')
@@ -426,7 +433,7 @@ async def login_ok(p, a, tok):
             await old.ws.close()
         except Exception:
             pass
-    p.acc, p.code, p.name = a, a['code'], a['name']
+    p.acc, p.code, p.name, p.role = a, a['code'], a['name'], role_of(a['user'])
     players[p.code] = p
     await p.send(t='auth', ok=True, user=a['user'], token=tok, acc=await full_snap(a), persist=bool(store.pool))
 
@@ -446,6 +453,8 @@ async def do_auth(p, m):
     if t == 'reg':
         if a:
             return await auth_err(p, 'Esse usuário já existe.')
+        if user.lower() in STAFF:
+            return await auth_err(p, 'Esse nome é reservado.')
         salt, ini = secrets.token_hex(8), m.get('init') if isinstance(m.get('init'), dict) else {}
         own = clean_own(ini.get('own'))
         a = {'user': user.lower(), 'name': user, 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(pw, salt), 'tokens': [],
@@ -457,6 +466,35 @@ async def do_auth(p, m):
     a['tokens'] = (a['tokens'] + [tokh(tok)])[-5:]
     await store.put(a)
     await login_ok(p, a, tok)
+
+
+async def seed_staff():
+    """Cria/atualiza as contas especiais. Senhas: variável STAFF_PASSWORDS no Render, ex.:
+    STAFF_PASSWORDS=dudzzx=SENHA1;dh_adm=SENHA2;gusta_adm=SENHA3;vnd_adm=SENHA4
+    Sem a variável, a conta é criada com uma senha aleatória que aparece UMA vez no log."""
+    env = {}
+    for part in os.environ.get('STAFF_PASSWORDS', '').split(';'):
+        if '=' in part:
+            u, pw = part.split('=', 1)
+            env[u.strip().lower()] = pw.strip()
+    for u, tag in STAFF.items():
+        a, pw = await store.get(u), env.get(u)
+        if pw and not 4 <= len(pw) <= 64:
+            print(f'STAFF_PASSWORDS: a senha de {u} precisa ter de 4 a 64 caracteres (ignorada).')
+            pw = None
+        if not a:
+            gerada = not pw
+            pw = pw or secrets.token_urlsafe(9)
+            salt = secrets.token_hex(8)
+            a = {'user': u, 'name': u, 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(pw, salt), 'tokens': [],
+                 'friends': [], 'reqs': [], 'created': time.time(), 'own': clean_own([]), 'eq': list(DEF_EQ), 'wallet': {'d': 1500, 'c': 0}}
+            await store.put(a)
+            print(f'Conta {tag} criada: {u}' + (f'  senha gerada: {pw}  (anote!)' if gerada else ''))
+        elif pw and not hmac.compare_digest(await hash_pw(pw, a['salt']), a['hash']):
+            a['salt'] = secrets.token_hex(8)
+            a['hash'], a['tokens'] = await hash_pw(pw, a['salt']), []
+            await store.put(a)
+            print(f'Senha de {u} atualizada.')
 
 
 async def handle(p, m):
@@ -570,6 +608,7 @@ async def asset(req):
 
 async def start_bg(app):
     await store.init()
+    await seed_staff()
     app['bg'] = asyncio.create_task(loops())
 
 
