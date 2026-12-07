@@ -13,8 +13,12 @@ DB_URL = os.environ.get('DATABASE_URL', '')
 ARMAS = {0: (14, 0.07), 1: (34, 0.38)}   # G36C, SL8 -> (dano no corpo, intervalo minimo em s). Cabeca = dano x2
 VITORIAS = 3                              # melhor de 5 rounds
 USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
-SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro'}
-DEF_EQ = ['g36c_padrao', 'sl8_padrao']
+SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro',
+         'g36c_natal', 'sl8_natal', 'ninja_padrao', 'ninja_natal'}
+DEF_EQ = ['g36c_padrao', 'sl8_padrao', 'ninja_padrao']   # [skin G36C, skin SL8, skin do ninja]
+# skins que só saem por código (o servidor só aceita se a conta resgatou o código)
+CODES = {'natalrs': 'ninja_natal', 'sl8natal': 'sl8_natal', 'g36natal': 'g36c_natal'}
+CODE_SKINS = set(CODES.values())
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
 STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
 role_of = lambda n: STAFF.get(str(n).lower(), '')
@@ -91,14 +95,15 @@ def stats_of(a):
     return st
 
 
-def clean_own(o):
-    o = {x for x in (o if isinstance(o, list) else []) if x in SKINS}
-    return sorted(o | set(DEF_EQ))
+def clean_own(o, prev=()):
+    o = {x for x in (o if isinstance(o, list) else []) if x in SKINS and (x not in CODE_SKINS or x in prev)}
+    return sorted(o | set(DEF_EQ) | {x for x in prev if x in CODE_SKINS})
 
 
 def clean_eq(e, own):
-    e = e if isinstance(e, list) and len(e) == 2 else DEF_EQ
-    return [e[i] if e[i] in own and e[i][:1] == 'gs'[i] else DEF_EQ[i] for i in (0, 1)]
+    e = e if isinstance(e, list) and len(e) >= 2 else DEF_EQ
+    e = (list(e) + [DEF_EQ[2]])[:3]
+    return [e[i] if e[i] in own and e[i][:1] == 'gsn'[i] else DEF_EQ[i] for i in (0, 1, 2)]
 
 
 def hpw(pw, salt):
@@ -640,9 +645,23 @@ async def handle(p, m):
         x = await store.by_code(str(m.get('to', ''))[:8].upper())
         if x and (x['code'] == a['code'] or x['code'] in a['friends']):
             await p.send(t='pf', code=x['code'], name=x['name'], role=role_of(x['user']), st=stats_of(x))
+    elif t == 'cd':
+        sk = CODES.get(str(m.get('c', '')).strip().lower())
+        p.cf = getattr(p, 'cf', 0)
+        if p.cf >= 10:
+            await toast(p, 'Muitas tentativas erradas. Tente de novo mais tarde.')
+        elif not sk:
+            p.cf += 1
+            await toast(p, 'Código inválido.')
+        elif sk in a['own']:
+            await toast(p, 'Você já resgatou esse código.')
+        else:
+            a['own'] = sorted(set(a['own']) | {sk})
+            dirty.add(a['user'])
+            await p.send(t='cdok', sk=sk)
     elif t == 'sv':
         a['wallet'] = {'d': clamp(m.get('d')), 'c': clamp(m.get('c'))}
-        a['own'] = clean_own(m.get('own'))
+        a['own'] = clean_own(m.get('own'), a['own'])
         a['eq'] = clean_eq(m.get('eq'), a['own'])
         dirty.add(a['user'])
     elif t == 'out':
