@@ -3,7 +3,7 @@ Rodar local:  pip install -r requirements.txt  &&  python server.py   ->  http:/
 Contas: se existir a variável DATABASE_URL (Postgres, ex.: Neon) elas ficam salvas lá pra sempre.
 Sem DATABASE_URL elas ficam no arquivo accounts.json (some se o Render reiniciar!).
 """
-import asyncio, hashlib, hmac, json, os, re, secrets, time
+import asyncio, hashlib, hmac, json, os, random, re, secrets, time
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from aiohttp import web, WSMsgType
 
@@ -84,6 +84,13 @@ def clamp(x, hi=10 ** 7):
         return 0
 
 
+def stats_of(a):
+    st = a.setdefault('st', {})
+    for k in ('pj', 'el', 'rd', 'vi', 'rp', 'rr'):   # partidas, eliminações, red dots, vitórias, rei da partida, rei dos red dot
+        st[k] = int(st.get(k, 0))
+    return st
+
+
 def clean_own(o):
     o = {x for x in (o if isinstance(o, list) else []) if x in SKINS}
     return sorted(o | set(DEF_EQ))
@@ -158,6 +165,7 @@ async def send_invs(p):
 class Room:
     def __init__(s, host):
         s.id, s.slots, s.host, s.match = secrets.token_hex(3).upper(), [None] * 8, host, None
+        s.mm = False   # sala criada pelo Play Online (some quando a partida acaba)
         s.slots[0] = host
 
     def members(s):
@@ -180,6 +188,7 @@ class Match:
             q.idx = r.slots.index(q)
             q.team = 1 if q.idx < 4 else 2
             q.state, q.match, q.hp = 'match', s, 100
+            q.mk = q.mr = 0   # eliminações e red dots (tiro na cabeça) desta partida
 
     def hps(s):
         h = [0] * 8
@@ -237,10 +246,29 @@ class Match:
     async def finish(s, win):
         s.alive = False
         await s.bc(t='end', w=win, sc=s.w)
+        await s.award(win)
         s.r.match = None
         for q in s.pl:
             q.match, q.state = None, 'lobby'
-        await s.r.push()
+        await after_match(s.r)
+
+    async def award(s, win):
+        pl = [q for q in s.pl if q.acc]
+        if not pl:
+            return
+        mk, mr = max(q.mk for q in pl), max(q.mr for q in pl)
+        for q in pl:
+            st = stats_of(q.acc)
+            st['pj'] += 1
+            st['el'] += q.mk
+            st['rd'] += q.mr
+            if q.team == win:
+                st['vi'] += 1
+            if mk > 0 and q.mk == mk:
+                st['rp'] += 1
+            if mr > 0 and q.mr == mr:
+                st['rr'] += 1
+            dirty.add(q.acc['user'])
 
     async def shot(s, p, m):
         if s.phase != 'fight' or p.hp <= 0:
@@ -259,7 +287,9 @@ class Match:
                 v.hp = max(0, v.hp - dano * (2 if h == 2 else 1))
                 await s.bc(t='hp', h=s.hps(), by=p.idx, tg=v.idx)
                 if v.hp <= 0:
-                    await s.bc(t='kill', k=p.idx, v=v.idx)
+                    p.mk += 1
+                    p.mr += 1 if h == 2 else 0
+                    await s.bc(t='kill', k=p.idx, v=v.idx, rd=h == 2)
                     asyncio.create_task(s.check())
 
 
@@ -282,10 +312,83 @@ async def match_drop(p):
         for q in s.pl:
             q.match, q.state = None, 'lobby'
     s.r.match = None
-    asyncio.create_task(s.r.push())
+    asyncio.create_task(after_match(s.r))
+
+
+async def after_match(r):
+    if not r.mm:
+        return await r.push()
+    mem = r.members()
+    rooms.pop(r.id, None)
+    r.slots = [None] * 8
+    for q in mem:
+        q.room, q.state = None, 'menu'
+        await q.send(t='room', room=None)
+
+
+# ------------------------------------------------------------------ Play Online (fila)
+queue = []
+mm_since = 0.0
+
+
+async def mm_push():
+    for q in list(queue):
+        await q.send(t='pq', n=len(queue))
+
+
+async def mm_join(p):
+    if p.room or p.match:
+        return await toast(p, 'Saia da sala/partida atual primeiro.')
+    if p in queue:
+        return
+    queue.append(p)
+    p.state = 'queue'
+    await mm_push()
+
+
+async def mm_leave(p, quiet=False):
+    if p not in queue:
+        return
+    queue.remove(p)
+    if p.state == 'queue':
+        p.state = 'menu'
+    if not quiet:
+        await p.send(t='pq', n=0)
+    await mm_push()
+
+
+async def mm_start(g):
+    random.shuffle(g)
+    n = len(g)
+    a = n // 2 + (1 if n % 2 and random.random() < .5 else 0)   # 2 jogadores = 1x1; 3 = 2x1 (lado aleatório)
+    r = Room(g[0])
+    r.mm = True
+    r.slots = [None] * 8
+    rooms[r.id] = r
+    for i, q in enumerate(g):
+        q.room, q.state = r, 'lobby'
+        r.slots[i if i < a else 4 + i - a] = q
+    r.match = Match(r)
+    asyncio.create_task(r.match.run())
+
+
+async def mm_tick():
+    global mm_since
+    if len(queue) < 2:
+        mm_since = 0.0
+        return
+    now = time.time()
+    mm_since = mm_since or now
+    if len(queue) >= 8 or now - mm_since >= 5:   # espera 5s pra mais gente entrar
+        g = queue[:8]
+        del queue[:len(g)]
+        mm_since = 0.0
+        await mm_push()
+        await mm_start(g)
 
 
 async def room_new(p):
+    await mm_leave(p, True)
     if p.room:
         return await p.room.push()
     r = Room(p)
@@ -334,6 +437,7 @@ async def room_invite(p, to):
 
 
 async def room_accept(p, rid):
+    await mm_leave(p, True)
     r = rooms.get(rid)
     p.inv.pop(rid, None)
     if not r or r.match or None not in r.slots or p.state == 'match':
@@ -360,6 +464,7 @@ async def room_start(p):
 
 
 async def leave_all(p):
+    await mm_leave(p, True)
     await room_leave(p)
     if p.code and players.get(p.code) is p:
         del players[p.code]
@@ -527,6 +632,14 @@ async def handle(p, m):
         await f_decline(p, str(m.get('to', '')))
     elif t == 'fr':
         await f_remove(p, str(m.get('to', '')))
+    elif t == 'pq':
+        await mm_join(p)
+    elif t == 'pc':
+        await mm_leave(p)
+    elif t == 'pf':
+        x = await store.by_code(str(m.get('to', ''))[:8].upper())
+        if x and (x['code'] == a['code'] or x['code'] in a['friends']):
+            await p.send(t='pf', code=x['code'], name=x['name'], role=role_of(x['user']), st=stats_of(x))
     elif t == 'sv':
         a['wallet'] = {'d': clamp(m.get('d')), 'c': clamp(m.get('c'))}
         a['own'] = clean_own(m.get('own'))
@@ -570,6 +683,7 @@ async def loops():
     while True:
         await asyncio.sleep(1)
         n += 1
+        await mm_tick()
         if n % 2 == 0:
             for p in list(players.values()):
                 fs = {c: [players[c].name, players[c].state] for c in p.acc['friends'] if c in players}
