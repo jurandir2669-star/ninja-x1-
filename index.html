@@ -293,7 +293,7 @@ function update(dt){
  if(mm){ninja.visible=!spCur;ninja.position.set(301.2,0,0);ninja.rotation.y=.75+Math.sin(t*.5)*.12;SPL.forEach(o=>{if(o)o.g.visible=o===spCur});if(spCur){spCur.g.position.set(301.2,0,0);spCur.g.rotation.y=-.3;spCur.mix.update(dt)}cam.position.set(300,1.25,3.5);cam.rotation.set(-.05,0,0,'YXZ');return}
  // contagem
  if(mode==='count'){const e=t-roundT,n=e<1?0:e>=4?-1:Math.ceil(4-e);if(n!==lastTick){lastTick=n;if(n>0)beep(520,.12,.2);msg(n>0?String(n):n===0?(OFF==='treino'?'TREINO':'ROUND '+$('rn').textContent.slice(6)):'',1200)}}
- if(OFF)offUpdate(dt);
+ if(OFF)offUpdate(dt);else if(NET)for(const b of bots)botUpdate(b,dt); // online: move e anima os outros jogadores
  const live=mode==='fight'&&!dead;
  if(live){
   const L=Math.hypot(joy.x+(keys.KeyD?1:0)-(keys.KeyA?1:0),joy.y+(keys.KeyW?1:0)-(keys.KeyS?1:0));
