@@ -20,7 +20,8 @@ DEF_EQ = ['g36c_padrao', 'sl8_padrao', 'ninja_padrao']   # [skin G36C, skin SL8,
 CODES = {'natalrs': 'ninja_natal', 'sl8natal': 'sl8_natal', 'g36natal': 'g36c_natal'}
 CODE_SKINS = set(CODES.values())
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
-STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
+STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'dhy_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
+STAFF_GRANT = {'dudzzx', 'dhy_adm'}   # ganham 10000 diamantes + 10000 ouro (uma vez só)
 role_of = lambda n: STAFF.get(str(n).lower(), '')
 players, rooms, dirty = {}, {}, set()
 
@@ -580,7 +581,7 @@ async def do_auth(p, m):
 
 async def seed_staff():
     """Cria/atualiza as contas especiais. Senhas: variável STAFF_PASSWORDS no Render, ex.:
-    STAFF_PASSWORDS=dudzzx=SENHA1;dh_adm=SENHA2;gusta_adm=SENHA3;vnd_adm=SENHA4
+    STAFF_PASSWORDS=dudzzx=SENHA1;dh_adm=SENHA2;dhy_adm=SENHA5;gusta_adm=SENHA3;vnd_adm=SENHA4
     Sem a variável, a conta é criada com uma senha aleatória que aparece UMA vez no log."""
     env = {}
     for part in os.environ.get('STAFF_PASSWORDS', '').split(';'):
@@ -605,6 +606,12 @@ async def seed_staff():
             a['hash'], a['tokens'] = await hash_pw(pw, a['salt']), []
             await store.put(a)
             print(f'Senha de {u} atualizada.')
+        a = await store.get(u)
+        if u in STAFF_GRANT and a and not a.get('grant'):
+            a['wallet'] = {'d': max(a['wallet']['d'], 10000), 'c': max(a['wallet']['c'], 10000)}
+            a['grant'] = 1
+            await store.put(a)
+            print(f'{u}: 10000 diamantes e 10000 ouro entregues.')
 
 
 async def handle(p, m):
@@ -659,6 +666,24 @@ async def handle(p, m):
             a['own'] = sorted(set(a['own']) | {sk})
             dirty.add(a['user'])
             await p.send(t='cdok', sk=sk)
+    elif t == 'gf':   # presente de diamantes: só o DONO
+        if role_of(a['user']) != 'DONO':
+            return
+        try:
+            n = int(m.get('n', 0))
+        except (TypeError, ValueError):
+            return
+        x = await store.by_code(str(m.get('to', '')).strip().upper()[:8])
+        if n not in (100, 500, 1000, 5000):
+            return
+        if not x:
+            return await toast(p, 'ID não encontrado.')
+        x['wallet']['d'] = clamp(x['wallet']['d'] + n)
+        dirty.add(x['user'])
+        q = players.get(x['code'])
+        if q:
+            await q.send(t='gift', n=n, by=a['name'])
+        await toast(p, f'Presente de {n} diamantes enviado para {x["name"]}!')
     elif t == 'sv':
         a['wallet'] = {'d': clamp(m.get('d')), 'c': clamp(m.get('c'))}
         a['own'] = clean_own(m.get('own'), a['own'])

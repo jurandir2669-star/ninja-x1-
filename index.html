@@ -85,6 +85,8 @@ h3{margin:1.2vh 0 .6vh;font-size:15px;color:var(--steel);font-weight:700}
 .fr i{width:10px;height:10px;border-radius:50%;background:#555}.fr.on i{background:#4ade80}.fr.q i{background:var(--gold)}
 .gold{color:var(--gold)!important;font-weight:900;text-shadow:0 0 7px #e9b44c99}.rt{font:900 9px/14px sans-serif;font-style:normal;letter-spacing:1px;margin-left:5px;padding:0 5px;border:1px solid var(--gold);border-radius:4px;color:var(--gold);vertical-align:middle}
 .fr span{flex:1}.fr small{color:var(--steel)}.fr button{padding:2px 10px}
+/* permite rolar listas arrastando em cima dos itens (o '*' acima bloqueava) */
+.scr *{touch-action:pan-y}
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:2vh 2vw;overflow-y:auto;flex:1;min-height:0;padding:4px 2px 8px;touch-action:pan-y;align-content:start}
 .card{position:relative;height:34vh;min-height:130px;background:#0d0d10;border:2px solid #c4101b;border-radius:10px;overflow:hidden}
 .card img{position:absolute;left:1%;top:8%;width:98%;height:74%;object-fit:contain}
@@ -168,7 +170,7 @@ h3{margin:1.2vh 0 .6vh;font-size:15px;color:var(--steel);font-weight:700}
 </div>
 <div id="shop" class="scr bg">
  <div class="top"><button class="hx sq" data-go="menu"><b data-i="back"></b></button><button class="hx red" style="width:120px;height:44px;font-size:24px;pointer-events:none"><b data-i="cart"></b></button><button class="hx" id="bcd" style="height:44px;padding:0 14px;font-size:16px"><b>🎁 CÓDIGO</b></button><div class="cur" data-cur></div></div>
- <div class="tabs h"><button class="hx tb on" data-st="0"><b data-i="rifle"></b></button><button class="hx tb" data-st="1"><b data-i="chest"></b></button><button class="hx tb" data-st="2"><b>🥷</b></button><span class="sp"></span><button class="pillb on" data-w="0">G36C</button><button class="pillb" data-w="1">SL8</button></div>
+ <div class="tabs h"><button class="hx tb on" data-st="0"><b data-i="rifle"></b></button><button class="hx tb" data-st="1"><b data-i="chest"></b></button><button class="hx tb" data-st="2"><b>🥷</b></button><button class="hx tb" data-st="3" id="tgift" style="display:none"><b>🎁</b></button><span class="sp"></span><button class="pillb on" data-w="0">G36C</button><button class="pillb" data-w="1">SL8</button></div>
  <div id="grid"></div>
 </div>
 <div id="prof" class="scr bg">
@@ -247,6 +249,8 @@ async function boot(){
  $('ld').textContent='Carregando 0/4…';
  const[map,nj,mo,pe]=await Promise.all(['map','ninja','morrer','pegar'].map(x=>load(x+'.glb')));
  S.add(map.scene);map.scene.traverse(o=>{if(o.isMesh){[].concat(o.material).forEach(m=>m.side=THREE.DoubleSide);mapM.push(o)}});map.scene.updateMatrixWorld(true);MAPM=[...mapM];
+ {const gr=cast(0,3,0,0,-1,0,10),bar=new THREE.Mesh(new THREE.BoxGeometry(6,2.2,.8),new THREE.MeshStandardMaterial({color:0x3a3f4b,roughness:.9}));  // barreira pequena no meio: não dá pra atirar através
+  bar.position.set(0,(gr?gr.point.y:0)+1.1,0);S.add(bar);bar.updateMatrixWorld(true);mapM.push(bar);MAPM.push(bar)}
  TPL=THREE.SkeletonUtils.clone(nj.scene);ninja=nj.scene;ninja.scale.setScalar(.115);ninja.visible=false;
  [['Arma_G36C',.06],['Arma_SL8',.05]].forEach(([nm,sc],i)=>{const g=ninja.getObjectByName(nm).clone();g.position.set(0,0,0);g.rotation.set(0,Math.PI,0);g.scale.setScalar(sc);g.visible=false;vg[i]=g;vm.add(g)});
  ninja.traverse(o=>{if(o.isSkinnedMesh)o.frustumCulled=false});S.add(ninja);
@@ -302,7 +306,7 @@ function update(dt){
  if(live){
   const L=Math.hypot(joy.x+(keys.KeyD?1:0)-(keys.KeyA?1:0),joy.y+(keys.KeyW?1:0)-(keys.KeyS?1:0));
   let ix=joy.x+(keys.KeyD?1:0)-(keys.KeyA?1:0),iz=joy.y+(keys.KeyW?1:0)-(keys.KeyS?1:0);if(L>1){ix/=L;iz/=L}
-  const spd=(keys.ShiftLeft||(joy.id!=null&&L<.55)?2.4:4.6)*(L>.05?1:0),fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
+  const spd=(keys.ShiftLeft||(joy.id!=null&&L<.55)?3:5.8)*(L>.05?1:0),fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
   const mx=(fx*iz+Math.cos(P.yaw)*ix)*spd*dt,mz=(fz*iz-Math.sin(P.yaw)*ix)*spd*dt;P.mx=mx/dt;P.mz=mz/dt;P.walk=spd<3;
   if(mx&&!wallHit(P.x,P.y,P.z,mx,0))P.x=Math.max(-32,Math.min(32,P.x+mx));
   if(mz&&!wallHit(P.x,P.y,P.z,0,mz))P.z=Math.max(-40,Math.min(40,P.z+mz));
@@ -358,6 +362,7 @@ function onMsg(m){switch(m.t){
  case'fs':{const j=JSON.stringify(m.f);if(j!==lastFs){lastFs=j;fst=m.f;drawFriends();if(ROOM)drawLobby()}break}
  case'toast':toast(m.m);break;
  case'invs':INV=m.list;drawInv();break;
+ case'gift':wal.d+=m.n;wl();toast('🎁 Você recebeu '+m.n+' diamantes de '+m.by);break
  case'cdok':{own.add(m.sk);LS.x1own=JSON.stringify([...own]);$('cdp').style.display='none';equip(m.sk);if($('shop').classList.contains('on'))drawShop();break}
  case'pq':if(m.n){$('que').style.display='flex';$('qs').textContent=m.n<2?'Esperando outros jogadores… (você está na fila)':m.n+' jogadores na fila · a partida já vai começar!'}else $('que').style.display='none';break;
  case'pf':{const on=document.querySelector('.scr.on');if(on&&on.id!=='prof')profBack=on.id;drawProf(m);show('prof');break}
@@ -451,9 +456,14 @@ function openBau(c){if(wal.d<c.p)return toast('Diamantes insuficientes');const p
  const wt=s=>c.wt[[499,599,799,999].indexOf(s.p)];let r=Math.random()*pool.reduce((a,s)=>a+wt(s),0),pick=pool[0];for(const s of pool){r-=wt(s);if(r<=0){pick=s;break}}
  own.add(pick.id);LS.x1own=JSON.stringify([...own]);wl();$('rvn').textContent=(pick.w?'SL8 ':'G36C ')+pick.n;$('rvi').src=SRV+'/assets/th_'+pick.id+'.png';$('rv').style.display='flex';
  $('rve').onclick=()=>{equip(pick.id);$('rv').style.display='none';drawShop()};$('rvc').onclick=()=>{$('rv').style.display='none';drawShop()}}
+let giftTo='';
 function drawShop(){const g=$('grid');g.innerHTML='';
  document.querySelectorAll('[data-st]').forEach(b=>b.classList.toggle('on',+b.dataset.st===shopT));
  document.querySelectorAll('[data-w]').forEach(b=>{b.classList.toggle('on',+b.dataset.w===shopW);b.style.display=shopT?'none':''});
+ $('tgift').style.display=me.role==='DONO'?'':'none';
+ if(shopT===3&&me.role==='DONO'){const d=document.createElement('div');d.style.cssText='grid-column:1/-1;display:flex;flex-direction:column;gap:12px;padding:6px';
+  d.innerHTML='<div class=sub>🎁 Enviar presente de diamantes — digite o ID do jogador</div><input id=gid maxlength=8 placeholder="ID do jogador" autocapitalize=characters autocomplete=off style="text-transform:uppercase;max-width:260px"><div id=gbt style="display:flex;flex-wrap:wrap;gap:10px"></div>';g.appendChild(d);const gi=d.querySelector('#gid');gi.value=giftTo;gi.oninput=()=>giftTo=gi.value;
+  [100,500,1000,5000].forEach(n=>{const b=document.createElement('button');b.innerHTML=IC.di+' '+n;b.onclick=()=>{const c=gi.value.trim().toUpperCase();if(c.length<4)return toast('Digite o ID do jogador');send({t:'gf',to:c,n})};d.querySelector('#gbt').appendChild(b)});return}
  if(shopT===1)return BAU.forEach(s=>card(g,{id:s.id,n:s.n,vip:s.vip,cls:armed===s.id?' arm':'',pr:armed===s.id?'ABRIR ✓':IC.di+s.p,fn:()=>{if(armed===s.id){armed='';openBau(s)}else armed=s.id;drawShop()}}));
  SK.filter(s=>s.w===(shopT===2?2:shopW)&&(!s.cod||own.has(s.id))).forEach(s=>{const o=own.has(s.id),e=eq[s.w]===s.id;
   card(g,{id:s.id,ic:s.ic,n:s.n,vip:s.vip,cls:(e?' eq':'')+(armed===s.id?' arm':''),pr:s.soon?'EM BREVE':e?'EQUIPADA ✓':o?'EQUIPAR':armed===s.id?'COMPRAR ✓':IC.di+s.p,
