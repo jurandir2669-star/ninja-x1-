@@ -3,7 +3,7 @@ Rodar local:  pip install -r requirements.txt  &&  python server.py   ->  http:/
 Contas: se existir a variável DATABASE_URL (Postgres, ex.: Neon) elas ficam salvas lá pra sempre.
 Sem DATABASE_URL elas ficam no arquivo accounts.json (some se o Render reiniciar!).
 """
-import asyncio, hashlib, hmac, json, os, random, re, secrets, time
+import asyncio, hashlib, hmac, json, os, re, secrets, time, traceback
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from aiohttp import web, WSMsgType
 
@@ -13,15 +13,10 @@ DB_URL = os.environ.get('DATABASE_URL', '')
 ARMAS = {0: (14, 0.07), 1: (34, 0.38)}   # G36C, SL8 -> (dano no corpo, intervalo minimo em s). Cabeca = dano x2
 VITORIAS = 3                              # melhor de 5 rounds
 USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
-SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro',
-         'g36c_natal', 'sl8_natal', 'ninja_padrao', 'ninja_natal'}
-DEF_EQ = ['g36c_padrao', 'sl8_padrao', 'ninja_padrao']   # [skin G36C, skin SL8, skin do ninja]
-# skins que só saem por código (o servidor só aceita se a conta resgatou o código)
-CODES = {'natalrs': 'ninja_natal', 'sl8natal': 'sl8_natal', 'g36natal': 'g36c_natal'}
-CODE_SKINS = set(CODES.values())
+SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro'}
+DEF_EQ = ['g36c_padrao', 'sl8_padrao']
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
-STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'dhy_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
-STAFF_GRANT = {'dudzzx', 'dhy_adm'}   # ganham 10000 diamantes + 10000 ouro (uma vez só)
+STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
 role_of = lambda n: STAFF.get(str(n).lower(), '')
 players, rooms, dirty = {}, {}, set()
 
@@ -36,21 +31,38 @@ class Store:
             import asyncpg
             u = urlsplit(DB_URL)   # asyncpg nao aceita channel_binding (vem na URL da Neon)
             q = urlencode([(k, v) for k, v in parse_qsl(u.query) if k != 'channel_binding'])
-            s.pool = await asyncpg.create_pool(urlunsplit(u._replace(query=q)), min_size=1, max_size=3, statement_cache_size=0)
-            await s.pool.execute('CREATE TABLE IF NOT EXISTS accounts(username text PRIMARY KEY, code text UNIQUE, data jsonb NOT NULL)')
-            print('Contas: salvas no Postgres (DATABASE_URL).')
-        else:
+            for i in range(4):
+                try:
+                    s.pool = await asyncpg.create_pool(urlunsplit(u._replace(query=q)), min_size=1, max_size=3, statement_cache_size=0)
+                    await s.pool.execute('CREATE TABLE IF NOT EXISTS accounts(username text PRIMARY KEY, code text UNIQUE, data jsonb NOT NULL)')
+                    print('Contas: salvas no Postgres (DATABASE_URL).')
+                    return
+                except Exception as e:
+                    print(f'ERRO ao conectar no banco (tentativa {i + 1}/4): {e!r}')
+                    s.pool = None
+                    await asyncio.sleep(3)
+            print('AVISO: banco fora do ar. Usando arquivo local; confira a DATABASE_URL no Render.')
+        if True:
             if os.path.exists(FILE):
                 for u, d in json.load(open(FILE)).items():
                     s.cache[u], s.codes[d['code']] = d, u
             print('AVISO: sem DATABASE_URL, contas salvas só em accounts.json (podem sumir no Render grátis).')
+
+    async def _db(s, fn, *a):
+        for i in range(3):
+            try:
+                return await fn(*a)
+            except Exception:
+                if i == 2:
+                    raise
+                await asyncio.sleep(0.6 * (i + 1))
 
     async def get(s, u):
         u = u.lower()
         if u in s.cache:
             return s.cache[u]
         if s.pool:
-            r = await s.pool.fetchrow('SELECT data FROM accounts WHERE username=$1', u)
+            r = await s._db(s.pool.fetchrow, 'SELECT data FROM accounts WHERE username=$1', u)
             if r:
                 d = json.loads(r['data'])
                 s.cache[u], s.codes[d['code']] = d, u
@@ -62,7 +74,7 @@ class Store:
         if u:
             return await s.get(u)
         if s.pool:
-            r = await s.pool.fetchrow('SELECT username FROM accounts WHERE code=$1', c)
+            r = await s._db(s.pool.fetchrow, 'SELECT username FROM accounts WHERE code=$1', c)
             if r:
                 return await s.get(r['username'])
         return None
@@ -71,7 +83,7 @@ class Store:
         u = d['user']
         s.cache[u], s.codes[d['code']] = d, u
         if s.pool:
-            await s.pool.execute('INSERT INTO accounts(username,code,data) VALUES($1,$2,$3::jsonb) ON CONFLICT(username) DO UPDATE SET data=$3::jsonb',
+            await s._db(s.pool.execute, 'INSERT INTO accounts(username,code,data) VALUES($1,$2,$3::jsonb) ON CONFLICT(username) DO UPDATE SET data=$3::jsonb',
                                  u, d['code'], json.dumps(d))
         else:
             tmp = FILE + '.tmp'
@@ -89,22 +101,14 @@ def clamp(x, hi=10 ** 7):
         return 0
 
 
-def stats_of(a):
-    st = a.setdefault('st', {})
-    for k in ('pj', 'el', 'rd', 'vi', 'rp', 'rr'):   # partidas, eliminações, red dots, vitórias, rei da partida, rei dos red dot
-        st[k] = int(st.get(k, 0))
-    return st
-
-
-def clean_own(o, prev=()):
-    o = {x for x in (o if isinstance(o, list) else []) if x in SKINS and (x not in CODE_SKINS or x in prev)}
-    return sorted(o | set(DEF_EQ) | {x for x in prev if x in CODE_SKINS})
+def clean_own(o):
+    o = {x for x in (o if isinstance(o, list) else []) if x in SKINS}
+    return sorted(o | set(DEF_EQ))
 
 
 def clean_eq(e, own):
-    e = e if isinstance(e, list) and len(e) >= 2 else DEF_EQ
-    e = (list(e) + [DEF_EQ[2]])[:3]
-    return [e[i] if e[i] in own and e[i][:1] == 'gsn'[i] else DEF_EQ[i] for i in (0, 1, 2)]
+    e = e if isinstance(e, list) and len(e) == 2 else DEF_EQ
+    return [e[i] if e[i] in own and e[i][:1] == 'gs'[i] else DEF_EQ[i] for i in (0, 1)]
 
 
 def hpw(pw, salt):
@@ -140,7 +144,8 @@ def reqs_of(a):
 
 async def full_snap(a):
     return {'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
-            'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a)}
+            'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a),
+            'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', [])}
 
 
 # ------------------------------------------------------------------ jogador / sala / partida
@@ -171,7 +176,6 @@ async def send_invs(p):
 class Room:
     def __init__(s, host):
         s.id, s.slots, s.host, s.match = secrets.token_hex(3).upper(), [None] * 8, host, None
-        s.mm = False   # sala criada pelo Play Online (some quando a partida acaba)
         s.slots[0] = host
 
     def members(s):
@@ -190,11 +194,11 @@ class Room:
 class Match:
     def __init__(s, r):
         s.r, s.pl, s.round, s.phase, s.alive, s.w = r, r.members(), 0, 'wait', True, [0, 0]
+        s.mode = '%dx%d' % (sum(1 for q in r.slots[:4] if q), sum(1 for q in r.slots[4:] if q))
         for q in s.pl:
             q.idx = r.slots.index(q)
             q.team = 1 if q.idx < 4 else 2
-            q.state, q.match, q.hp = 'match', s, 100
-            q.mk = q.mr = 0   # eliminações e red dots (tiro na cabeça) desta partida
+            q.state, q.match, q.hp, q.mk, q.mhs = 'match', s, 100, 0, 0
 
     def hps(s):
         h = [0] * 8
@@ -249,32 +253,31 @@ class Match:
         else:
             await s.round_start()
 
+    async def record(s, win):
+        # guarda abates, headshots, vitorias, pontos de patente e historico de cada jogador
+        for q in s.pl:
+            a = q.acc
+            st = a.setdefault('stats', {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0})
+            won = q.team == win
+            st['m'] += 1
+            st['w'] += 1 if won else 0
+            st['k'] += q.mk
+            st['hs'] += q.mhs
+            st['rp'] += (30 if won else 8) + 3 * q.mk + 2 * q.mhs
+            h = a.setdefault('hist', [])
+            h.insert(0, {'ts': int(time.time()), 'mode': s.mode, 'w': won, 'k': q.mk, 'hs': q.mhs})
+            del h[30:]
+            await store.put(a)
+            await q.send(t='stats', stats=st, hist=h)
+
     async def finish(s, win):
         s.alive = False
         await s.bc(t='end', w=win, sc=s.w)
-        await s.award(win)
+        await s.record(win)
         s.r.match = None
         for q in s.pl:
             q.match, q.state = None, 'lobby'
-        await after_match(s.r)
-
-    async def award(s, win):
-        pl = [q for q in s.pl if q.acc]
-        if not pl:
-            return
-        mk, mr = max(q.mk for q in pl), max(q.mr for q in pl)
-        for q in pl:
-            st = stats_of(q.acc)
-            st['pj'] += 1
-            st['el'] += q.mk
-            st['rd'] += q.mr
-            if q.team == win:
-                st['vi'] += 1
-            if mk > 0 and q.mk == mk:
-                st['rp'] += 1
-            if mr > 0 and q.mr == mr:
-                st['rr'] += 1
-            dirty.add(q.acc['user'])
+        await s.r.push()
 
     async def shot(s, p, m):
         if s.phase != 'fight' or p.hp <= 0:
@@ -285,7 +288,11 @@ class Match:
         if now - p.last < gap * 0.6:      # anti-metralhadora
             return
         p.last = now
-        h, tg = int(m.get('h', 0)), m.get('tg', -1)
+        try:
+            h = int(m.get('h', 0))
+        except (TypeError, ValueError):
+            h = 0
+        tg = m.get('tg', -1)
         await s.bc(skip=p, t='shot', i=p.idx, o=m.get('o'), d=m.get('d'), w=w, h=h, tg=tg)
         if h in (1, 2):
             v = next((q for q in s.pl if q.idx == tg), None)
@@ -294,8 +301,8 @@ class Match:
                 await s.bc(t='hp', h=s.hps(), by=p.idx, tg=v.idx)
                 if v.hp <= 0:
                     p.mk += 1
-                    p.mr += 1 if h == 2 else 0
-                    await s.bc(t='kill', k=p.idx, v=v.idx, rd=h == 2)
+                    p.mhs += 1 if h == 2 else 0
+                    await s.bc(t='kill', k=p.idx, v=v.idx)
                     asyncio.create_task(s.check())
 
 
@@ -308,6 +315,7 @@ async def match_drop(p):
     p.match = None
     if not s.alive:
         return
+    await s.bc(t='gone', i=p.idx)
     t1, t2 = any(q.team == 1 for q in s.pl), any(q.team == 2 for q in s.pl)
     if t1 and t2:
         asyncio.create_task(s.check())
@@ -315,86 +323,14 @@ async def match_drop(p):
     s.phase, s.alive = 'over', False
     if s.pl:
         await s.bc(t='end', w=1 if t1 else 2, sc=s.w)
+        await s.record(1 if t1 else 2)
         for q in s.pl:
             q.match, q.state = None, 'lobby'
     s.r.match = None
-    asyncio.create_task(after_match(s.r))
-
-
-async def after_match(r):
-    if not r.mm:
-        return await r.push()
-    mem = r.members()
-    rooms.pop(r.id, None)
-    r.slots = [None] * 8
-    for q in mem:
-        q.room, q.state = None, 'menu'
-        await q.send(t='room', room=None)
-
-
-# ------------------------------------------------------------------ Play Online (fila)
-queue = []
-mm_since = 0.0
-
-
-async def mm_push():
-    for q in list(queue):
-        await q.send(t='pq', n=len(queue))
-
-
-async def mm_join(p):
-    if p.room or p.match:
-        return await toast(p, 'Saia da sala/partida atual primeiro.')
-    if p in queue:
-        return
-    queue.append(p)
-    p.state = 'queue'
-    await mm_push()
-
-
-async def mm_leave(p, quiet=False):
-    if p not in queue:
-        return
-    queue.remove(p)
-    if p.state == 'queue':
-        p.state = 'menu'
-    if not quiet:
-        await p.send(t='pq', n=0)
-    await mm_push()
-
-
-async def mm_start(g):
-    random.shuffle(g)
-    n = len(g)
-    a = n // 2 + (1 if n % 2 and random.random() < .5 else 0)   # 2 jogadores = 1x1; 3 = 2x1 (lado aleatório)
-    r = Room(g[0])
-    r.mm = True
-    r.slots = [None] * 8
-    rooms[r.id] = r
-    for i, q in enumerate(g):
-        q.room, q.state = r, 'lobby'
-        r.slots[i if i < a else 4 + i - a] = q
-    r.match = Match(r)
-    asyncio.create_task(r.match.run())
-
-
-async def mm_tick():
-    global mm_since
-    if len(queue) < 2:
-        mm_since = 0.0
-        return
-    now = time.time()
-    mm_since = mm_since or now
-    if len(queue) >= 8 or now - mm_since >= 5:   # espera 5s pra mais gente entrar
-        g = queue[:8]
-        del queue[:len(g)]
-        mm_since = 0.0
-        await mm_push()
-        await mm_start(g)
+    asyncio.create_task(s.r.push())
 
 
 async def room_new(p):
-    await mm_leave(p, True)
     if p.room:
         return await p.room.push()
     r = Room(p)
@@ -443,7 +379,6 @@ async def room_invite(p, to):
 
 
 async def room_accept(p, rid):
-    await mm_leave(p, True)
     r = rooms.get(rid)
     p.inv.pop(rid, None)
     if not r or r.match or None not in r.slots or p.state == 'match':
@@ -470,7 +405,6 @@ async def room_start(p):
 
 
 async def leave_all(p):
-    await mm_leave(p, True)
     await room_leave(p)
     if p.code and players.get(p.code) is p:
         del players[p.code]
@@ -562,10 +496,10 @@ async def do_auth(p, m):
     await asyncio.sleep(0.3)   # atrapalha tentativas em massa
     a = await store.get(user)
     if t == 'reg':
-        if a:
-            return await auth_err(p, 'Esse usuário já existe.')
         if user.lower() in STAFF:
             return await auth_err(p, 'Esse nome é reservado.')
+        if a:
+            return await auth_err(p, 'Esse usuário já existe.')
         salt, ini = secrets.token_hex(8), m.get('init') if isinstance(m.get('init'), dict) else {}
         own = clean_own(ini.get('own'))
         a = {'user': user.lower(), 'name': user, 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(pw, salt), 'tokens': [],
@@ -581,7 +515,7 @@ async def do_auth(p, m):
 
 async def seed_staff():
     """Cria/atualiza as contas especiais. Senhas: variável STAFF_PASSWORDS no Render, ex.:
-    STAFF_PASSWORDS=dudzzx=SENHA1;dh_adm=SENHA2;dhy_adm=SENHA5;gusta_adm=SENHA3;vnd_adm=SENHA4
+    STAFF_PASSWORDS=dudzzx=SENHA1;dh_adm=SENHA2;gusta_adm=SENHA3;vnd_adm=SENHA4
     Sem a variável, a conta é criada com uma senha aleatória que aparece UMA vez no log."""
     env = {}
     for part in os.environ.get('STAFF_PASSWORDS', '').split(';'):
@@ -606,12 +540,6 @@ async def seed_staff():
             a['hash'], a['tokens'] = await hash_pw(pw, a['salt']), []
             await store.put(a)
             print(f'Senha de {u} atualizada.')
-        a = await store.get(u)
-        if u in STAFF_GRANT and a and not a.get('grant'):
-            a['wallet'] = {'d': max(a['wallet']['d'], 10000), 'c': max(a['wallet']['c'], 10000)}
-            a['grant'] = 1
-            await store.put(a)
-            print(f'{u}: 10000 diamantes e 10000 ouro entregues.')
 
 
 async def handle(p, m):
@@ -644,51 +572,13 @@ async def handle(p, m):
         await f_decline(p, str(m.get('to', '')))
     elif t == 'fr':
         await f_remove(p, str(m.get('to', '')))
-    elif t == 'pq':
-        await mm_join(p)
-    elif t == 'pc':
-        await mm_leave(p)
-    elif t == 'pf':
-        x = await store.by_code(str(m.get('to', ''))[:8].upper())
-        if x and (x['code'] == a['code'] or x['code'] in a['friends']):
-            await p.send(t='pf', code=x['code'], name=x['name'], role=role_of(x['user']), st=stats_of(x))
-    elif t == 'cd':
-        sk = CODES.get(str(m.get('c', '')).strip().lower())
-        p.cf = getattr(p, 'cf', 0)
-        if p.cf >= 10:
-            await toast(p, 'Muitas tentativas erradas. Tente de novo mais tarde.')
-        elif not sk:
-            p.cf += 1
-            await toast(p, 'Código inválido.')
-        elif sk in a['own']:
-            await toast(p, 'Você já resgatou esse código.')
-        else:
-            a['own'] = sorted(set(a['own']) | {sk})
-            dirty.add(a['user'])
-            await p.send(t='cdok', sk=sk)
-    elif t == 'gf':   # presente de diamantes: só o DONO
-        if role_of(a['user']) != 'DONO':
-            return
-        try:
-            n = int(m.get('n', 0))
-        except (TypeError, ValueError):
-            return
-        x = await store.by_code(str(m.get('to', '')).strip().upper()[:8])
-        if n not in (100, 500, 1000, 5000):
-            return
-        if not x:
-            return await toast(p, 'ID não encontrado.')
-        x['wallet']['d'] = clamp(x['wallet']['d'] + n)
-        dirty.add(x['user'])
-        q = players.get(x['code'])
-        if q:
-            await q.send(t='gift', n=n, by=a['name'])
-        await toast(p, f'Presente de {n} diamantes enviado para {x["name"]}!')
     elif t == 'sv':
         a['wallet'] = {'d': clamp(m.get('d')), 'c': clamp(m.get('c'))}
-        a['own'] = clean_own(m.get('own'), a['own'])
+        a['own'] = clean_own(m.get('own'))
         a['eq'] = clean_eq(m.get('eq'), a['own'])
         dirty.add(a['user'])
+    elif t == 'me':
+        await p.send(t='acc', acc=await full_snap(a))
     elif t == 'out':
         a['tokens'] = [x for x in a['tokens'] if x != tokh(str(m.get('tok', '')))]
         await store.put(a)
@@ -712,10 +602,14 @@ async def ws_handler(req):
                     continue
             except ValueError:
                 continue
-            if m.get('t') in ('reg', 'log', 'tok'):
-                await do_auth(p, m)
-            elif p.acc:
-                await handle(p, m)
+            try:
+                if m.get('t') in ('reg', 'log', 'tok'):
+                    await do_auth(p, m)
+                elif p.acc:
+                    await handle(p, m)
+            except Exception:
+                traceback.print_exc()
+                await (auth_err(p, 'Erro no servidor. Tente de novo.') if not p.acc else toast(p, 'Erro no servidor. Tente de novo.'))
     finally:
         if p.acc:
             await leave_all(p)
@@ -727,7 +621,6 @@ async def loops():
     while True:
         await asyncio.sleep(1)
         n += 1
-        await mm_tick()
         if n % 2 == 0:
             for p in list(players.values()):
                 fs = {c: [players[c].name, players[c].state] for c in p.acc['friends'] if c in players}
