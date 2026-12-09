@@ -71,7 +71,7 @@ h1{font:italic 900 clamp(40px,10vw,76px)/.95 Impact,"Arial Black",sans-serif;mar
 .pg{display:none}.pg.on{display:block}
 .row{display:flex;align-items:center;gap:12px;padding:1.2vh 6px;font-size:16px}
 .row>i{width:28px;font-size:26px;display:flex}.row>span{flex:1}
-.row input[type=range]{flex:1.2;padding:0;background:none;border:0;accent-color:var(--red);touch-action:pan-x}
+.row input[type=range]{flex:1.2;padding:0;background:none;border:0;accent-color:var(--red);touch-action:pan-y}
 .sw{position:relative;width:56px;height:30px}.sw input{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0}
 .sw u{position:absolute;inset:0;background:#2a2a2e;border-radius:16px;transition:.2s}
 .sw u:after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s}
@@ -146,6 +146,59 @@ body.hub #pn{background:none;border-color:transparent}
 .pfs{display:grid;grid-template-columns:repeat(4,1fr);gap:1cqw;margin:1cqw 0}.pfs div{background:#0b1245aa;border:1px solid #5b73d8;border-radius:.8cqw;padding:1cqw;text-align:center;font:700 1.5cqw system-ui;color:#cfd8ff}.pfs b{display:block;font:italic 900 4cqw system-ui;color:#fff}.pfs i{font-style:normal;font-size:2.6cqw;display:block}
 .ach{display:flex;justify-content:space-between;padding:.8cqw 1cqw;margin:.4cqw 0;background:#0b1245aa;border-radius:.6cqw;font:600 1.7cqw system-ui}.ach.ok{color:#ffd21f}
 .mini2{padding:.2cqw 1cqw;font-size:1.5cqw;border-radius:.6cqw}
+
+/* ===== v10: abas em tela cheia + rolagem funcionando ===== */
+/* O "touch-action:none" global travava o dedo em tudo que fica DENTRO das abas (linhas, cards, botões) — por isso não rolava. Aqui libera a rolagem vertical. */
+.scr,.scr *,#txr,#txr *,#invp,#invp *{touch-action:pan-y}
+#pn .panel,#pn .scr,#grid,#txr,#invp{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#pn ::-webkit-scrollbar,#txr::-webkit-scrollbar,#invp::-webkit-scrollbar{width:9px;height:9px}
+#pn ::-webkit-scrollbar-track,#txr::-webkit-scrollbar-track,#invp::-webkit-scrollbar-track{background:#0b1245;border-radius:6px}
+#pn ::-webkit-scrollbar-thumb,#txr::-webkit-scrollbar-thumb,#invp::-webkit-scrollbar-thumb{background:#6f8cff;border-radius:6px;border:1px solid #0b1245}
+@keyframes scrIn{from{opacity:0;transform:translateY(1.6cqw)}to{opacity:1;transform:none}}
+#pn>.scr.on{animation:scrIn .2s ease-out}
+#sh{display:none}
+body.hubm:not(.hub) #sh{display:flex;position:absolute;left:0;right:0;top:0;height:7.6cqw;align-items:center;gap:1.4cqw;padding:0 1.4cqw 0 2.2cqw;background:linear-gradient(90deg,#0a1352,#16257a 65%,#0a1352);border-bottom:.25cqw solid #6f8cff;z-index:4}
+#shi{display:flex;font-size:3.8cqw}#shi .ic{width:1em;height:1em}
+#sht{margin:0;flex:1;font:italic 900 3.5cqw/1 Impact,"Arial Black",sans-serif;letter-spacing:.15cqw;color:#ffd21f;text-shadow:0 .3cqw 0 #0009;text-transform:uppercase;white-space:nowrap}
+#shx{flex:none;width:5.4cqw;height:5.4cqw;padding:0;display:grid;place-items:center;border-radius:1cqw;border:.25cqw solid #ff8a8a;background:linear-gradient(#ff4a4a,#a50d14);font:900 3cqw/1 system-ui;color:#fff}
+body.hubm:not(.hub) #pn{left:19.6%;top:11%;width:79.6%;height:86%;background:linear-gradient(180deg,rgba(9,16,64,.96),rgba(4,8,36,.97));border:.25cqw solid #6f8cff;border-radius:1.1cqw;box-shadow:0 1.2cqw 4cqw #000c;font-size:2cqw}
+body.hubm:not(.hub) #pn>.scr{top:7.6cqw;padding:1.6cqw!important;gap:1.2cqw}
+/* textos e controles maiores dentro das telas */
+#pn .row{font-size:2.2cqw;padding:1.1cqw .8cqw;gap:1.6cqw;border-bottom:1px solid #ffffff14}
+#pn .row>i{width:3.6cqw;font-size:3.2cqw}
+#pn h3{font-size:2.1cqw;margin:1.4cqw 0 .6cqw;color:#9db4ff}
+#pn .fr{font-size:2cqw;padding:1cqw 1.4cqw;margin:.6cqw 0;border-radius:.8cqw;gap:1.2cqw}#pn .fr small{font-size:1.6cqw}#pn .fr button{padding:.4cqw 1.6cqw;font-size:2cqw}
+#pn .box{font-size:1.9cqw;padding:1.2cqw;min-height:6cqw;border-radius:.9cqw}
+#pn .idrow{font-size:2.2cqw;gap:1.6cqw}#pn .idrow .hx{height:5.4cqw;min-width:20cqw;font-size:2.6cqw}
+#pn .inp>i{font-size:4cqw}#pn .inp .hx{width:10cqw;height:6cqw;font-size:3cqw}#pn .inp input{font-size:2.2cqw;padding:1cqw 1.4cqw}
+#pn .sw{width:7.4cqw;height:4cqw;flex:none}#pn .sw u{border-radius:2cqw;background:#2b3366}#pn .sw u:after{left:.45cqw;top:.45cqw;width:3.1cqw;height:3.1cqw}#pn .sw input:checked+u:after{left:3.85cqw}
+#pn .sws{gap:1.2cqw}#pn .sws i{width:4.6cqw;height:4.6cqw;border-radius:1cqw}
+#pn .mini{width:6cqw;height:5cqw;font-size:3cqw}
+#pn .row .hx:not(.mini){height:5.4cqw!important;width:19cqw!important;font-size:2cqw}
+#pn .slot{font-size:1.8cqw;padding:.9cqw 1.2cqw;border-radius:.9cqw}
+#pn .tc h3{margin:0 0 .6cqw}
+#pn .big{height:7.4cqw;min-height:0;font-size:3cqw}
+#pn .fc{width:calc(33.3% - 1.2cqw);min-width:0;padding:1.2cqw 1.6cqw;border-radius:1cqw}#pn .fc b{font-size:2.3cqw}#pn .fc small{font-size:1.7cqw}
+#pn #fz{gap:1.4cqw}
+#pn .sub{font-size:1.9cqw}#pn #ftr{font-size:2cqw}
+/* abas internas (Loja / Configurações) viram uma faixa horizontal com texto */
+#sets .body{flex-direction:column;gap:1.2cqw}#sets .tabs{flex-direction:row;gap:1.2cqw}
+#pn .tabs{gap:1.2cqw;align-items:center}
+#pn .tb{width:auto;min-width:21cqw;height:6.2cqw;min-height:0;font-size:2.3cqw}#pn .tb>b{padding:0 2cqw;white-space:nowrap;font-style:italic;letter-spacing:.1cqw}
+#pn .tb:not(.on)>b{background:linear-gradient(#1c2250,#0b0f2c)}
+#pn .pillb{font-size:2.2cqw;padding:.7cqw 2.6cqw;margin-left:.8cqw;border-radius:3cqw}
+/* loja: cards maiores, 3 por linha */
+#pn #grid{grid-template-columns:repeat(3,1fr);gap:1.6cqw;padding:.4cqw .4cqw 1.6cqw}
+#pn .card{height:19cqw;min-height:0;border-radius:1cqw}
+#pn .card small{font-size:1.9cqw;left:1.2cqw;top:.8cqw}
+#pn .card .pr{font-size:2cqw;padding:.5cqw 1.6cqw;right:1cqw;bottom:1cqw;border-radius:.9cqw}
+#pn .card.vip:before{font-size:2.6cqw;right:1.2cqw;top:.4cqw}
+/* perfil: quem rola é o painel (igual às outras telas) */
+#perfil{overflow:hidden!important}#pf{flex:1;min-height:0}#pf>.panel{height:100%;overflow-y:auto}
+/* imunidade (1s ao começar o round online) */
+#imn{position:absolute;left:50%;top:66px;transform:translateX(-50%);padding:.35em 1em;border:2px solid #7dd3fc;border-radius:20px;background:#0b2a44cc;color:#bfeaff;font:900 16px system-ui;letter-spacing:2px;display:none;box-shadow:0 0 14px #38bdf8aa;white-space:nowrap}
+#imn.on{display:block;animation:imp .3s ease-in-out infinite alternate}
+@keyframes imp{to{box-shadow:0 0 26px #7dd3fc;opacity:.7}}
 </style></head><body>
 <div id="bg"></div><div id="fbg" class="f169"></div><canvas id="c"></canvas>
 <div id="zl"></div><div id="zr"></div><div id="jb"><div id="jk"></div></div>
@@ -155,6 +208,7 @@ body.hub #pn{background:none;border-color:transparent}
  <div id="tr"><button data-inv><b data-i="addp"></b>Convite<u class="bd" style="display:none"></u></button><button id="refr"><b data-i="refr"></b>Atualização</button></div>
  <div id="lm"></div>
  <div id="pn">
+  <div id="sh"><span id="shi"></span><h2 id="sht"></h2><button id="shx" aria-label="Fechar">✕</button></div>
   <div id="passe" class="scr"><div class="panel" style="text-align:center;padding:6vh 4vw"><div class="lg"><span>PASSE</span><b>DE BATALHA</b></div><p class="sub" style="margin-top:3vh">Em breve: recompensas de Natal, skins e emotes exclusivos.</p></div></div>
   <div id="perfil" class="scr"><div id="pf" style="width:100%"></div></div>
  </div>
@@ -188,7 +242,7 @@ body.hub #pn{background:none;border-color:transparent}
 <div id="invp" class="panel" style="display:none;position:fixed;top:13vh;right:16px;width:min(70vw,320px);z-index:12;max-height:50vh;flex:none;background:#0c0c0f"><h3 style="margin-top:0">Convites</h3><div id="invl"></div></div>
 <div id="sets" class="scr bg">
  <div class="top"><button class="hx sq" data-go="menu"><b data-i="back"></b></button><div class="cur" data-cur></div></div>
- <div class="body"><div class="tabs"><button class="hx tb on" data-pg="0"><b data-i="gear"></b></button><button class="hx tb" data-pg="1"><b data-i="cross"></b></button></div>
+ <div class="body"><div class="tabs"><button class="hx tb on" data-pg="0"><b data-i="cross">MIRA</b></button><button class="hx tb" data-pg="1"><b data-i="gear">GERAL</b></button></div>
   <div class="panel">
    <div class="pg on" id="p0">
     <div class="row"><i data-i="eye"></i><span>Mira Assistida</span><label class="sw"><input type="checkbox" id="s_as"><u></u></label></div>
@@ -215,7 +269,7 @@ body.hub #pn{background:none;border-color:transparent}
 </div>
 <div id="shop" class="scr bg">
  <div class="top"><button class="hx sq" data-go="menu"><b data-i="back"></b></button><button class="hx red" style="width:120px;height:44px;font-size:24px;pointer-events:none"><b data-i="cart"></b></button><div class="cur" data-cur></div></div>
- <div class="tabs h"><button class="hx tb on" data-st="0"><b data-i="rifle"></b></button><button class="hx tb" data-st="1"><b data-i="chest"></b></button><span class="sp"></span><button class="pillb on" data-w="0">G36C</button><button class="pillb" data-w="1">SL8</button></div>
+ <div class="tabs h"><button class="hx tb on" data-st="0"><b data-i="rifle">ARMAS</b></button><button class="hx tb" data-st="1"><b data-i="chest">BAÚS</b></button><span class="sp"></span><button class="pillb on" data-w="0">G36C</button><button class="pillb" data-w="1">SL8</button></div>
  <div id="grid"></div>
 </div>
 <div id="fases" class="scr bg">
@@ -234,7 +288,7 @@ body.hub #pn{background:none;border-color:transparent}
  <div id="score"><span id="sc">0 - 0</span><small id="rn">Round 1</small></div>
  <div id="ob"><div id="on"></div><div class="bar"><div id="oh"></div></div></div>
  <div id="me"><div class="bar"><div id="mh"></div></div><div id="am"></div></div>
- <div id="msg"></div>
+ <div id="msg"></div><div id="imn">🛡 IMUNE</div>
  <div class="b" id="fire">FOGO</div><div class="b" id="jump">PULAR</div><div class="b" id="rel">RECAR.</div><div class="b" id="swp">TROCAR</div><div class="b" id="ads">MIRAR</div><div class="b" id="lv">✕</div><div class="b" id="emb" style="top:8px;right:58px;width:38px;height:38px;font-size:18px">😎</div>
 </div>
 <div id="toast"></div>
@@ -388,7 +442,8 @@ function startNet(m){spHide();OFF=null;NET=m;myIdx=m.you;MYT=m.players.find(p=>p
  while(bots.length)S.remove(bots.pop().w);useColl(MAPM);if(FLD)FLD.visible=false;
  m.players.forEach(p=>{if(p.idx!==myIdx)mkBot({net:1,idx:p.idx,team:p.team,name:p.name,x:0,z:0,tx:0,ty:0,tz:0,tr:0,r:0,a:0})});
  OS={shots:0,hits:0,hs:0,kills:0,dmg:0,w:[0,0]};toast('Partida encontrada!')}
-function netRound(m){mode='count';roundT=t;lastTick=-1;dead=false;P.hp=100;P.ammo=[30,10];P.rl=0;P.vy=0;P.pitch=0;P.ads=0;
+let imT;function imune(s){const e=$('imn');e.classList.add('on');clearTimeout(imT);imT=setTimeout(()=>e.classList.remove('on'),s*1000)}
+function netRound(m){$('imn').classList.remove('on');mode='count';roundT=t;lastTick=-1;dead=false;P.hp=100;P.ammo=[30,10];P.rl=0;P.vy=0;P.pitch=0;P.ads=0;
  const sp=i=>{const T=NET.players.find(p=>p.idx===i).team,tm=NET.players.filter(p=>p.team===T).sort((a,b)=>a.idx-b.idx),r=tm.findIndex(p=>p.idx===i);return{x:(r-(tm.length-1)/2)*4,z:T===1?36:-36,yaw:T===1?0:Math.PI}};
  const s0=sp(myIdx);P.x=s0.x;P.z=s0.z;P.yaw=s0.yaw;P.y=Math.max(0,groundAt(P.x,10,P.z));
  bots.forEach(b=>{if(!b.net||b.gone)return;const s1=sp(b.idx);b.x=b.tx=s1.x;b.z=b.tz=s1.z;b.y=b.ty=P.y;b.r=b.tr=s1.yaw;b.alive=true;b.hp=100;b.a=5;b.cur=''});
@@ -407,7 +462,8 @@ function onMsg(m){switch(m.t){
  case'room':ROOM=m.room;if(ROOM){drawLobby();if(!document.body.classList.contains('m')&&!OFF)show('lob')}else if($('lob').classList.contains('on'))show('menu');break;
  case'match':startNet(m);break;
  case'round':netRound(m);break;
- case'go':mode='fight';msg('JÁ!',700);beep(900,.2,.25);break;
+ case'go':mode='fight';msg('JÁ!',700);beep(900,.2,.25);if(m.im)imune(m.im);break;
+ case'im':{const h=$('hm');h.style.color='#7dd3fc';h.style.opacity=1;setTimeout(()=>{h.style.opacity=0;h.style.color=''},130);beep(300,.06,.12,'triangle');break}
  case'st':{const b=bots.find(x=>x.net&&x.idx===m.i);if(!b)break;b.tx=m.p[0];b.ty=m.p[1];b.tz=m.p[2];b.tr=m.r;b.a=m.a;b.wp=m.w;if(m.k){const ks=m.k.join();if(ks!==b.ks){b.ks=ks;skinBot(b,m.k)}}break}
  case'shot':{const o=new V3(...m.o),d=new V3(...m.d),mh=cast(o.x,o.y,o.z,d.x,d.y,d.z,90);let dist=mh?mh.distance:90;
   if(m.h&&m.tg===myIdx)dist=Math.min(dist,Math.hypot(P.x-o.x,P.z-o.z));
@@ -456,7 +512,10 @@ const UIS=['menu','shop','frs','sets','lob','fases','passe','perfil'];
 function show(id){hideScr();$(id).classList.add('on');const ui=UIS.includes(id);
  if(ui){$('ui').style.display='block';document.body.classList.add('hubm');HUB=id==='menu';document.body.classList.toggle('hub',HUB);
   const mp={menu:0,fases:0,lob:0,shop:shopT===2?2:1,passe:3,frs:4,sets:5,perfil:-1}[id];document.querySelectorAll('.lmb').forEach((b,i)=>b.classList.toggle('on',i===mp))}
- if(id==='frs')drawFriends();if(id==='shop')drawShop();if(id==='fases')drawFases();if(id==='perfil')drawPerfil()}
+ if(id==='frs')drawFriends();if(id==='shop')drawShop();if(id==='fases')drawFases();if(id==='perfil')drawPerfil();setHead(id)}
+const SHT={shop:['LOJA','cart'],passe:['PASSE DE BATALHA','ticket'],frs:['AMIGOS','people'],sets:['CONFIGURAÇÕES','gear'],perfil:['MEU PERFIL','idc'],lob:['SALA','people'],fases:['MODO CS','cross']};
+function setHead(id){const h=id==='shop'&&shopT===2?['COFRE','chest']:SHT[id];if(!h)return;$('sht').textContent=h[0];$('shi').innerHTML=IC[h[1]]}
+$('shx').onclick=()=>{if(mode==='fight')return;if($('lob').classList.contains('on'))$('lback').click();else show('menu')};
 document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g&&mode!=='fight')show(g.dataset.go);if(e.target.closest('.pill u'))toast('Recarga em breve')});
 function applyS(){const r=document.documentElement.style;r.setProperty('--cc',ST.cc);r.setProperty('--cs',ST.cs);$('ads').style.display=ST.ab?'flex':'none';mus.volume=ST.mv}
 function saveS(){LS.x1set=JSON.stringify(ST);applyS()}

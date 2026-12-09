@@ -12,6 +12,7 @@ FILE = os.path.join(ROOT, 'accounts.json')
 DB_URL = os.environ.get('DATABASE_URL', '')
 ARMAS = {0: (14, 0.07), 1: (34, 0.38)}   # G36C, SL8 -> (dano no corpo, intervalo minimo em s). Cabeca = dano x2
 VITORIAS = 3                              # melhor de 5 rounds
+IMUNE = 1.0                               # segundos de imunidade (todo mundo) assim que o round começa ("JÁ!")
 USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
 SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro'}
 DEF_EQ = ['g36c_padrao', 'sl8_padrao']
@@ -194,6 +195,7 @@ class Room:
 class Match:
     def __init__(s, r):
         s.r, s.pl, s.round, s.phase, s.alive, s.w = r, r.members(), 0, 'wait', True, [0, 0]
+        s.imune_ate = 0.0                 # time.time() até quando ninguém leva dano
         s.mode = '%dx%d' % (sum(1 for q in r.slots[:4] if q), sum(1 for q in r.slots[4:] if q))
         for q in s.pl:
             q.idx = r.slots.index(q)
@@ -229,7 +231,8 @@ class Match:
         await asyncio.sleep(4)
         if s.alive and s.phase == 'count':
             s.phase = 'fight'
-            await s.bc(t='go')
+            s.imune_ate = time.time() + IMUNE
+            await s.bc(t='go', im=IMUNE)
 
     def alive_n(s, team):
         return sum(1 for q in s.pl if q.team == team and q.hp > 0)
@@ -297,6 +300,9 @@ class Match:
         if h in (1, 2):
             v = next((q for q in s.pl if q.idx == tg), None)
             if v and v.team != p.team and v.hp > 0:
+                if now < s.imune_ate:         # 1s de imunidade no começo do round: o tiro não causa dano
+                    await p.send(t='im')
+                    return
                 v.hp = max(0, v.hp - dano * (2 if h == 2 else 1))
                 await s.bc(t='hp', h=s.hps(), by=p.idx, tg=v.idx)
                 if v.hp <= 0:
