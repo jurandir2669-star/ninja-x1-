@@ -18,8 +18,26 @@ SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl
 DEF_EQ = ['g36c_padrao', 'sl8_padrao']
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
 STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
-role_of = lambda n: STAFF.get(str(n).lower(), '')
+VFU = set()                               # contas com selo de verificado (aceitaram o convite do desenvolvedor)
+role_of = lambda n: STAFF.get(str(n).lower(), '') or ('VF' if str(n).lower() in VFU else '')
 players, rooms, dirty = {}, {}, set()
+
+# Conta presenteada pelo desenvolvedor. Ela nasce SEM o verificado: tem uma mensagem em "Atualização"
+# com 5.000 ouro + 5.000 diamantes e o convite do verificado (aceitar = ganha o selo, recusar = não ganha).
+# A senha pode ser trocada pela variável PIZORK_PW no Render.
+GIFT_USER = 'pizork_shorts'
+GIFT_PW = os.environ.get('PIZORK_PW', 'pizorkandhaze')
+GIFT_NEWS = {'id': 'dudzzx_vf_1', 'vf': 1, 'gift': {'d': 5000, 'c': 5000},
+             'txt': 'Olá, aqui é o desenvolvedor do jogo DUDZZX Studios. Muito obrigado por ter jogado o nosso jogo, '
+                    'mesmo que não irá divulgá-lo. É sempre uma honra tê-lo de volta.'}
+
+# Modo X-Treino: clicou, entra na fila. Se outro jogador clicar também, os dois caem na mesma partida 4x4
+# (um contra o outro, o resto das vagas vira bot). Se ninguém aparecer em 10 s, joga contra bots.
+XT_WAIT = 10
+XT_NAMES = (['Kenji', 'Aiko', 'Ryu', 'Hana'], ['Viper', 'Ghost', 'Kuro', 'Raze'])
+XT_LV = [2, 3, 2, 1]
+BOT_DANO = 10                             # dano do bot por acerto (cabeça = x2)
+xq = []                                   # fila do X-Treino: [jogador, hora que entrou]
 
 
 # ------------------------------------------------------------------ armazenamento
@@ -47,6 +65,8 @@ class Store:
             if os.path.exists(FILE):
                 for u, d in json.load(open(FILE)).items():
                     s.cache[u], s.codes[d['code']] = d, u
+                    if d.get('vf'):
+                        VFU.add(u)
             print('AVISO: sem DATABASE_URL, contas salvas só em accounts.json (podem sumir no Render grátis).')
 
     async def _db(s, fn, *a):
@@ -67,6 +87,8 @@ class Store:
             if r:
                 d = json.loads(r['data'])
                 s.cache[u], s.codes[d['code']] = d, u
+                if d.get('vf'):
+                    VFU.add(u)
                 return d
         return None
 
@@ -146,7 +168,8 @@ def reqs_of(a):
 async def full_snap(a):
     return {'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
             'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a),
-            'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', [])}
+            'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', []),
+            'news': a.get('news', [])}
 
 
 # ------------------------------------------------------------------ jogador / sala / partida
@@ -174,9 +197,15 @@ async def send_invs(p):
     await p.send(t='invs', list=[{'room': k, **v} for k, v in p.inv.items()])
 
 
+class Bot:
+    """Bot das partidas X-Treino. Quem move e mira é o celular do 'host' da partida; o servidor guarda a vida."""
+    def __init__(s, idx, name, lv):
+        s.idx, s.name, s.lv, s.team, s.hp, s.last, s.code, s.role = idx, name, lv, 1 if idx < 4 else 2, 100, 0.0, '', ''
+
+
 class Room:
     def __init__(s, host):
-        s.id, s.slots, s.host, s.match = secrets.token_hex(3).upper(), [None] * 8, host, None
+        s.id, s.slots, s.host, s.match, s.xt = secrets.token_hex(3).upper(), [None] * 8, host, None, False
         s.slots[0] = host
 
     def members(s):
@@ -197,14 +226,26 @@ class Match:
         s.r, s.pl, s.round, s.phase, s.alive, s.w = r, r.members(), 0, 'wait', True, [0, 0]
         s.imune_ate = 0.0                 # time.time() até quando ninguém leva dano
         s.mode = '%dx%d' % (sum(1 for q in r.slots[:4] if q), sum(1 for q in r.slots[4:] if q))
+        s.bots, s.host = [], s.pl[0]
+        if r.xt:                          # X-Treino: vagas vazias viram bots
+            s.mode = 'X-Treino 4x4'
+            n = [0, 0]
+            for i in range(8):
+                if r.slots[i] is None:
+                    tm = 0 if i < 4 else 1
+                    s.bots.append(Bot(i, XT_NAMES[tm][n[tm] % 4], XT_LV[n[tm] % 4]))
+                    n[tm] += 1
         for q in s.pl:
             q.idx = r.slots.index(q)
             q.team = 1 if q.idx < 4 else 2
             q.state, q.match, q.hp, q.mk, q.mhs = 'match', s, 100, 0, 0
 
+    def units(s):
+        return s.pl + s.bots
+
     def hps(s):
         h = [0] * 8
-        for q in s.pl:
+        for q in s.units():
             h[q.idx] = q.hp
         return h
 
@@ -215,8 +256,9 @@ class Match:
 
     async def run(s):
         info = [{'idx': q.idx, 'code': q.code, 'name': q.name, 'team': q.team, 'role': q.role} for q in s.pl]
+        info += [{'idx': b.idx, 'code': '', 'name': b.name, 'team': b.team, 'role': '', 'bot': 1, 'lv': b.lv} for b in s.bots]
         for q in s.pl:
-            await q.send(t='match', players=info, you=q.idx)
+            await q.send(t='match', players=info, you=q.idx, host=s.host.idx, xt=1 if s.r.xt else 0)
         await asyncio.sleep(1)
         await s.round_start()
 
@@ -225,7 +267,7 @@ class Match:
             return
         s.round += 1
         s.phase = 'count'
-        for q in s.pl:
+        for q in s.units():
             q.hp = 100
         await s.bc(t='round', n=s.round, w=s.w)
         await asyncio.sleep(4)
@@ -235,7 +277,7 @@ class Match:
             await s.bc(t='go', im=IMUNE)
 
     def alive_n(s, team):
-        return sum(1 for q in s.pl if q.team == team and q.hp > 0)
+        return sum(1 for q in s.units() if q.team == team and q.hp > 0)
 
     async def check(s):
         if s.phase != 'fight':
@@ -280,7 +322,10 @@ class Match:
         s.r.match = None
         for q in s.pl:
             q.match, q.state = None, 'lobby'
-        await s.r.push()
+        if s.r.xt:
+            await xt_close(s.r)
+        else:
+            await s.r.push()
 
     async def shot(s, p, m):
         if s.phase != 'fight' or p.hp <= 0:
@@ -298,18 +343,46 @@ class Match:
         tg = m.get('tg', -1)
         await s.bc(skip=p, t='shot', i=p.idx, o=m.get('o'), d=m.get('d'), w=w, h=h, tg=tg)
         if h in (1, 2):
-            v = next((q for q in s.pl if q.idx == tg), None)
-            if v and v.team != p.team and v.hp > 0:
-                if now < s.imune_ate:         # 1s de imunidade no começo do round: o tiro não causa dano
+            await s.hit(p, tg, dano * (2 if h == 2 else 1), h == 2)
+
+    async def hit(s, p, tg, dano, head):
+        v = next((q for q in s.units() if q.idx == tg), None)
+        if v and v.team != p.team and v.hp > 0:
+            if time.time() < s.imune_ate:     # 1s de imunidade no começo do round: o tiro não causa dano
+                if p in s.pl:
                     await p.send(t='im')
-                    return
-                v.hp = max(0, v.hp - dano * (2 if h == 2 else 1))
-                await s.bc(t='hp', h=s.hps(), by=p.idx, tg=v.idx)
-                if v.hp <= 0:
+                return
+            v.hp = max(0, v.hp - dano)
+            await s.bc(t='hp', h=s.hps(), by=p.idx, tg=v.idx)
+            if v.hp <= 0:
+                if p in s.pl:
                     p.mk += 1
-                    p.mhs += 1 if h == 2 else 0
-                    await s.bc(t='kill', k=p.idx, v=v.idx)
-                    asyncio.create_task(s.check())
+                    p.mhs += 1 if head else 0
+                await s.bc(t='kill', k=p.idx, v=v.idx)
+                asyncio.create_task(s.check())
+
+    async def bot_shot(s, p, m):
+        # só o host da partida mexe nos bots
+        if s.phase != 'fight' or p is not s.host:
+            return
+        try:
+            i, h = int(m.get('i', -1)), int(m.get('h', 0))
+        except (TypeError, ValueError):
+            return
+        b = next((x for x in s.bots if x.idx == i), None)
+        now = time.time()
+        if not b or b.hp <= 0 or now - b.last < 0.06:
+            return
+        b.last = now
+        tg = m.get('tg', -1)
+        await s.bc(skip=p, t='shot', i=b.idx, o=m.get('o'), d=m.get('d'), w=0, h=h, tg=tg)
+        if h in (1, 2):
+            await s.hit(b, tg, BOT_DANO * (2 if h == 2 else 1), h == 2)
+
+    async def bot_state(s, p, m):
+        b = m.get('b')
+        if p is s.host and isinstance(b, list) and len(b) <= 8:
+            await s.bc(skip=p, t='bst', b=b)
 
 
 async def match_drop(p):
@@ -322,6 +395,12 @@ async def match_drop(p):
     if not s.alive:
         return
     await s.bc(t='gone', i=p.idx)
+    if s.bots and s.pl:               # X-Treino: quem ficou continua contra os bots
+        if s.host is p:
+            s.host = s.pl[0]
+            await s.host.send(t='bhost')
+        asyncio.create_task(s.check())
+        return
     t1, t2 = any(q.team == 1 for q in s.pl), any(q.team == 2 for q in s.pl)
     if t1 and t2:
         asyncio.create_task(s.check())
@@ -333,7 +412,10 @@ async def match_drop(p):
         for q in s.pl:
             q.match, q.state = None, 'lobby'
     s.r.match = None
-    asyncio.create_task(s.r.push())
+    if s.r.xt:
+        asyncio.create_task(xt_close(s.r))
+    else:
+        asyncio.create_task(s.r.push())
 
 
 async def room_new(p):
@@ -364,7 +446,57 @@ async def room_leave(p):
     else:
         if r.host is p:
             r.host = mem[0]
-        await r.push()
+        if not r.xt:
+            await r.push()
+
+
+# ------------------------------------------------------------------ X-Treino (fila de 10 s)
+def xq_remove(p):
+    xq[:] = [e for e in xq if e[0] is not p]
+    if p.state == 'queue':
+        p.state = 'menu'
+
+
+async def xq_join(p):
+    if p.match:
+        return
+    if p.room:
+        await room_leave(p)
+    xq_remove(p)
+    xq.append([p, time.time()])
+    p.state = 'queue'
+    if len(xq) >= 2:                  # já tinha alguém esperando: todo mundo pra mesma partida
+        await xt_start([e[0] for e in xq[:8]])
+    else:
+        await p.send(t='xq', sec=XT_WAIT)
+
+
+async def xt_start(ps):
+    for q in ps:
+        xq_remove(q)
+    r = Room(ps[0])
+    r.xt, r.slots = True, [None] * 8
+    order = [0, 4, 1, 5, 2, 6, 3, 7]  # um de cada lado, alternando
+    for q, i in zip(ps, order):
+        r.slots[i], q.room, q.state, q.inv = q, r, 'lobby', {}
+    rooms[r.id] = r
+    r.match = Match(r)
+    asyncio.create_task(r.match.run())
+
+
+async def xt_close(r):
+    for q in r.members():
+        q.room, q.state = None, 'menu'
+        await q.send(t='room', room=None)
+    rooms.pop(r.id, None)
+
+
+async def xq_tick():
+    now = time.time()
+    for p, t0 in list(xq):
+        if now - t0 >= XT_WAIT:       # ninguém apareceu: vai contra bots
+            xq_remove(p)
+            await p.send(t='xsolo')
 
 
 async def room_invite(p, to):
@@ -374,7 +506,7 @@ async def room_invite(p, to):
     if None not in r.slots:
         return await toast(p, 'A sala está cheia.')
     q = players.get(to)
-    if to not in p.acc['friends'] or not q or q.state == 'match':
+    if to not in p.acc['friends'] or not q or q.state in ('match', 'queue'):
         return await toast(p, 'Seu amigo está offline ou em partida.')
     if q.room is r:
         return
@@ -387,7 +519,8 @@ async def room_invite(p, to):
 async def room_accept(p, rid):
     r = rooms.get(rid)
     p.inv.pop(rid, None)
-    if not r or r.match or None not in r.slots or p.state == 'match':
+    xq_remove(p)
+    if not r or r.xt or r.match or None not in r.slots or p.state == 'match':
         await send_invs(p)
         return await toast(p, 'Essa sala não está mais disponível.')
     if p.room and p.room is not r:
@@ -411,6 +544,7 @@ async def room_start(p):
 
 
 async def leave_all(p):
+    xq_remove(p)
     await room_leave(p)
     if p.code and players.get(p.code) is p:
         del players[p.code]
@@ -502,7 +636,7 @@ async def do_auth(p, m):
     await asyncio.sleep(0.3)   # atrapalha tentativas em massa
     a = await store.get(user)
     if t == 'reg':
-        if user.lower() in STAFF:
+        if user.lower() in STAFF or user.lower() == GIFT_USER:
             return await auth_err(p, 'Esse nome é reservado.')
         if a:
             return await auth_err(p, 'Esse usuário já existe.')
@@ -548,10 +682,52 @@ async def seed_staff():
             print(f'Senha de {u} atualizada.')
 
 
+async def news_answer(p, m):
+    a = p.acc
+    nid, ok = str(m.get('id', '')), bool(m.get('ok'))
+    item = next((n for n in a.get('news', []) if n.get('id') == nid), None)
+    if not item:
+        return await p.send(t='acc', acc=await full_snap(a))
+    a['news'] = [n for n in a['news'] if n is not item]
+    g = item.get('gift') or {}
+    a['wallet']['d'] = clamp(a['wallet'].get('d', 0) + g.get('d', 0))
+    a['wallet']['c'] = clamp(a['wallet'].get('c', 0) + g.get('c', 0))
+    if item.get('vf') and ok:
+        a['vf'] = True
+        VFU.add(a['user'])
+        p.role = role_of(a['user'])
+    dirty.discard(a['user'])
+    await store.put(a)
+    await p.send(t='acc', acc=await full_snap(a))
+    await p.send(t='nwok', vf=1 if a.get('vf') else 0, ok=1 if ok else 0, d=g.get('d', 0), c=g.get('c', 0))
+    if p.room and not p.room.xt:
+        await p.room.push()
+    for c in a['friends']:            # amigos online já veem o selo
+        q = players.get(c)
+        if q:
+            await push_fl(q)
+
+
+async def seed_gift():
+    a = await store.get(GIFT_USER)
+    if not a:
+        salt = secrets.token_hex(8)
+        a = {'user': GIFT_USER, 'name': GIFT_USER, 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(GIFT_PW, salt),
+             'tokens': [], 'friends': [], 'reqs': [], 'created': time.time(), 'own': clean_own([]), 'eq': list(DEF_EQ),
+             'wallet': {'d': 1500, 'c': 0}, 'news': [dict(GIFT_NEWS)], 'news_done': [GIFT_NEWS['id']]}
+        await store.put(a)
+        print(f'Conta criada: {GIFT_USER} (com a mensagem do desenvolvedor)')
+    elif GIFT_NEWS['id'] not in a.get('news_done', []):
+        a.setdefault('news', []).append(dict(GIFT_NEWS))
+        a.setdefault('news_done', []).append(GIFT_NEWS['id'])
+        await store.put(a)
+
+
 async def handle(p, m):
     t = m.get('t')
     a = p.acc
     if t == 'rc':
+        xq_remove(p)
         await room_new(p)
     elif t == 'ri':
         await room_invite(p, str(m.get('to', '')))
@@ -592,6 +768,16 @@ async def handle(p, m):
         await p.match.bc(skip=p, **{**m, 'i': p.idx})
     elif t == 'sh' and p.match:
         await p.match.shot(p, m)
+    elif t == 'bsh' and p.match:
+        await p.match.bot_shot(p, m)
+    elif t == 'bst' and p.match:
+        await p.match.bot_state(p, m)
+    elif t == 'xq':
+        await xq_join(p)
+    elif t == 'xl':
+        xq_remove(p)
+    elif t == 'nw':
+        await news_answer(p, m)
 
 
 async def ws_handler(req):
@@ -627,6 +813,10 @@ async def loops():
     while True:
         await asyncio.sleep(1)
         n += 1
+        try:
+            await xq_tick()
+        except Exception:
+            traceback.print_exc()
         if n % 2 == 0:
             for p in list(players.values()):
                 fs = {c: [players[c].name, players[c].state] for c in p.acc['friends'] if c in players}
@@ -666,6 +856,7 @@ async def asset(req):
 async def start_bg(app):
     await store.init()
     await seed_staff()
+    await seed_gift()
     app['bg'] = asyncio.create_task(loops())
 
 
