@@ -124,7 +124,8 @@ h3{margin:1.2vh 0 .6vh;font-size:15px;color:var(--steel);font-weight:700}
 .lmb{flex:1;display:flex;align-items:center;gap:6%;background:linear-gradient(90deg,#050825f2,#0c1448e0);border:1px solid #31449e;border-left:0;color:#fff;font:italic 700 2.1cqw 'Arial Narrow',Impact,system-ui,sans-serif;text-transform:uppercase;clip-path:polygon(0 0,100% 0,93% 100%,0 100%);border-radius:0;padding:0 0 0 5%;text-align:left}
 .lmb svg{width:3.1cqw;height:3.1cqw;flex:none}.lmb.on{background:linear-gradient(#ffd21f,#f2a500);color:#14100a;border-color:#ffe27a}.lmb.on .ic{fill:#14100a;stroke:#14100a}
 #pn{position:absolute;left:22.4%;top:13.3%;width:70%;height:69.4%;background:rgba(7,12,48,.8);border:1px solid #6580ee99;border-radius:.6cqw;z-index:2;overflow:hidden}
-body.hub #pn{background:none;border-color:transparent}
+body.hub #pn{background:rgba(120,150,255,.09);border-color:#c4d2ff70;box-shadow:inset 0 0 0 1px #ffffff12,0 0 18px #0004}
+#bgv{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
 #pn>.scr{position:absolute;inset:0;padding:1.4cqw!important;display:none;overflow:auto;gap:1.2cqh;background:none;z-index:auto}#pn>.scr.on{display:flex}
 #pn>.scr::before,#pn>.scr::after{display:none}#pn .top{display:none}
 #pn .panel{background:rgba(5,9,38,.65);border-color:#5b73d8}
@@ -240,7 +241,7 @@ body.ck #ckb{display:flex}
 .dpo.hd{color:#ffd21f;font-size:26px}.dpo.hd::after{content:' 🎯';font-size:15px}
 @keyframes dfl{0%{opacity:0;transform:translate(-50%,0) scale(.7)}15%{opacity:1;transform:translate(-50%,-14px) scale(1.15)}100%{opacity:0;transform:translate(-50%,-62px) scale(1)}}
 </style></head><body>
-<div id="bg"></div><div id="fbg" class="f169"></div><canvas id="c"></canvas>
+<div id="bg"></div><div id="fbg" class="f169"><video id="bgv" muted loop playsinline autoplay preload="auto"></video></div><canvas id="c"></canvas>
 <div id="zl"></div><div id="zr"></div><div id="jb"><div id="jk"></div></div>
 
 <div id="ui"><div id="uif" class="f169">
@@ -664,8 +665,12 @@ $('go').onclick=async()=>{$('splash').style.display='none';$('loadscr').classLis
  try{await boot()}catch(e){$('ld').className='err';$('ld').textContent='Erro ao carregar o jogo. Confira o servidor/internet e recarregue.';console.error(e);return}
  $('loadscr').classList.remove('on');mode='menu';menuScene();applyMine();mus.play().catch(()=>{});setNet();if(AUTHED)show('menu');else{showAuth();if(LS.x1t)$('aerr').textContent='Entrando…'}};
 /* ---------- tema de Natal: menu, termos, emotes, perfil ---------- */
-[['bg','ui_home'],['fbg','ui_home'],['spf','ui_splash'],['lf','ui_load'],['authf','ui_login'],['termsf','ui_terms']].forEach(([id,f])=>$(id).style.backgroundImage='url('+A(f+'.jpg')+')');
+[['bg','ui_home_bg'],['fbg','ui_home_bg'],['spf','ui_splash'],['lf','ui_load'],['authf','ui_login'],['termsf','ui_terms']].forEach(([id,f])=>$(id).style.backgroundImage='url('+A(f+'.jpg')+')');
 ['menu','sets','frs','shop','lob','fases'].forEach(id=>$('pn').appendChild($(id)));
+/* v13: fundo animado do menu (vídeo de Natal). Só roda com o menu aberto */
+{const v=$('bgv');v.poster=A('ui_home_bg.jpg');v.src=A('ui_home.mp4');const on=()=>document.body.classList.contains('hubm');
+ const sync=()=>{if(on()){if(v.paused)v.play().catch(()=>{})}else if(!v.paused)v.pause()};
+ new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['class']});addEventListener('pointerdown',sync);sync()}
 const LMI=[['Início','home','menu'],['Loja','cart','shop0'],['Cofre','chest','shop2'],['Passe','ticket','passe'],['Amigos','people','frs'],['Configurações','gear','sets']];
 $('lm').innerHTML=LMI.map((m,i)=>'<button class="lmb" data-nv="'+i+'">'+IC[m[1]]+'<span>'+m[0]+'</span></button>').join('');
 document.querySelectorAll('#tr [data-i]').forEach(e=>{if(!e.firstChild)e.insertAdjacentHTML('afterbegin',IC[e.dataset.i])});
