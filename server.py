@@ -17,10 +17,24 @@ USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
 SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro'}
 DEF_EQ = ['g36c_padrao', 'sl8_padrao']
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
-STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM'}
+STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM', 'the_adm_dh': 'ADM'}
 VFU = set()                               # contas com selo de verificado (aceitaram o convite do desenvolvedor)
 role_of = lambda n: STAFF.get(str(n).lower(), '') or ('VF' if str(n).lower() in VFU else '')
 players, rooms, dirty = {}, {}, set()
+
+# v11: contas especiais. Todas nascem/ficam com o verificado e a patente máxima (Imortal II).
+# inf = saldo infinito (d = diamantes, c = ouro). ck = menu cheat na gameplay.
+# As senhas podem ser trocadas pelas variáveis ADM_DH_PW e CEO_FULL_PW no Render.
+INF_V, RP_MAX = 9_999_999, 1100           # 1100 pontos = patente 22 (Imortal II)
+SPECIAL = {
+    'the_adm_dh': {'pw': os.environ.get('ADM_DH_PW', '050514'), 'inf': {'d': 1, 'c': 1}, 'ck': 0},
+    'ceo_full': {'pw': os.environ.get('CEO_FULL_PW', 'ceovip09'), 'inf': {'d': 1}, 'ck': 1},
+}
+
+
+def pin_inf(a):
+    for k in a.get('inf') or {}:
+        a['wallet'][k] = INF_V
 
 # Conta presenteada pelo desenvolvedor. Ela nasce SEM o verificado: tem uma mensagem em "Atualização"
 # com 5.000 ouro + 5.000 diamantes e o convite do verificado (aceitar = ganha o selo, recusar = não ganha).
@@ -169,7 +183,7 @@ async def full_snap(a):
     return {'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
             'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a),
             'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', []),
-            'news': a.get('news', [])}
+            'news': a.get('news', []), 'inf': a.get('inf') or {}, 'ck': 1 if a.get('ck') else 0}
 
 
 # ------------------------------------------------------------------ jogador / sala / partida
@@ -177,6 +191,7 @@ class P:
     def __init__(s, ws):
         s.ws, s.acc, s.code, s.name, s.role = ws, None, '', '', ''
         s.state, s.room, s.match, s.idx, s.team, s.hp, s.last, s.inv = 'menu', None, None, -1, 0, 100, 0.0, {}
+        s.ck = {}                         # opções do menu cheat ligadas (só vale pra conta com ck)
 
     async def send(s, **m):
         try:
@@ -333,7 +348,9 @@ class Match:
         w = 1 if m.get('w') == 1 else 0
         dano, gap = ARMAS[w]
         now = time.time()
-        if now - p.last < gap * 0.6:      # anti-metralhadora
+        if p.ck.get('ohk'):
+            dano = 100                    # menu cheat: hit kill
+        if now - p.last < (0.02 if p.ck.get('rf') else gap * 0.6):      # anti-metralhadora (tiro rápido libera)
             return
         p.last = now
         try:
@@ -348,6 +365,8 @@ class Match:
     async def hit(s, p, tg, dano, head):
         v = next((q for q in s.units() if q.idx == tg), None)
         if v and v.team != p.team and v.hp > 0:
+            if getattr(v, 'ck', {}).get('god'):   # menu cheat: modo deus
+                return
             if time.time() < s.imune_ate:     # 1s de imunidade no começo do round: o tiro não causa dano
                 if p in s.pl:
                     await p.send(t='im')
@@ -636,7 +655,7 @@ async def do_auth(p, m):
     await asyncio.sleep(0.3)   # atrapalha tentativas em massa
     a = await store.get(user)
     if t == 'reg':
-        if user.lower() in STAFF or user.lower() == GIFT_USER:
+        if user.lower() in STAFF or user.lower() in SPECIAL or user.lower() == GIFT_USER:
             return await auth_err(p, 'Esse nome é reservado.')
         if a:
             return await auth_err(p, 'Esse usuário já existe.')
@@ -692,6 +711,7 @@ async def news_answer(p, m):
     g = item.get('gift') or {}
     a['wallet']['d'] = clamp(a['wallet'].get('d', 0) + g.get('d', 0))
     a['wallet']['c'] = clamp(a['wallet'].get('c', 0) + g.get('c', 0))
+    pin_inf(a)
     if item.get('vf') and ok:
         a['vf'] = True
         VFU.add(a['user'])
@@ -720,6 +740,26 @@ async def seed_gift():
     elif GIFT_NEWS['id'] not in a.get('news_done', []):
         a.setdefault('news', []).append(dict(GIFT_NEWS))
         a.setdefault('news_done', []).append(GIFT_NEWS['id'])
+        await store.put(a)
+
+
+async def seed_special():
+    for u, c in SPECIAL.items():
+        a = await store.get(u)
+        if not a:
+            salt = secrets.token_hex(8)
+            a = {'user': u, 'name': u, 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(c['pw'], salt), 'tokens': [],
+                 'friends': [], 'reqs': [], 'created': time.time(), 'own': clean_own([]), 'eq': list(DEF_EQ), 'wallet': {'d': 1500, 'c': 0}}
+            print(f'Conta criada: {u}')
+        elif not hmac.compare_digest(await hash_pw(c['pw'], a['salt']), a['hash']):
+            a['salt'] = secrets.token_hex(8)
+            a['hash'], a['tokens'] = await hash_pw(c['pw'], a['salt']), []
+            print(f'Senha de {u} atualizada.')
+        a['vf'], a['inf'], a['ck'] = True, dict(c['inf']), c['ck']
+        VFU.add(u)
+        st = a.setdefault('stats', {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0})
+        st['rp'] = max(st.get('rp', 0), RP_MAX)
+        pin_inf(a)
         await store.put(a)
 
 
@@ -758,7 +798,10 @@ async def handle(p, m):
         a['wallet'] = {'d': clamp(m.get('d')), 'c': clamp(m.get('c'))}
         a['own'] = clean_own(m.get('own'))
         a['eq'] = clean_eq(m.get('eq'), a['own'])
+        pin_inf(a)
         dirty.add(a['user'])
+    elif t == 'ck':
+        p.ck = {k: bool(m.get(k)) for k in ('god', 'ohk', 'rf')} if a.get('ck') else {}
     elif t == 'me':
         await p.send(t='acc', acc=await full_snap(a))
     elif t == 'out':
@@ -855,6 +898,7 @@ async def asset(req):
 
 async def start_bg(app):
     await store.init()
+    await seed_special()
     await seed_staff()
     await seed_gift()
     app['bg'] = asyncio.create_task(loops())
