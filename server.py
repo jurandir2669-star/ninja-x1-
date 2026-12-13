@@ -54,6 +54,17 @@ GIFT_NEWS = {'id': 'dudzzx_vf_1', 'vf': 1, 'gift': {'d': 5000, 'c': 5000},
              'txt': 'Olá, aqui é o desenvolvedor do jogo DUDZZX Studios. Muito obrigado por ter jogado o nosso jogo, '
                     'mesmo que não irá divulgá-lo. É sempre uma honra tê-lo de volta.'}
 
+# v15: códigos de resgate (atualização de Natal). Cada conta resgata cada código UMA vez só.
+# Formato: 'CODIGO': {'c': ouro, 'd': diamantes, 'skin': 'id_da_skin'}   (os três são opcionais)
+# Dá pra criar/trocar códigos sem mexer no código: no Render, crie a variável CODIGOS com um JSON, ex.:
+#   {"NATAL2026": {"c": 500, "d": 50}, "FELIZNATAL": {"skin": "ump45_sangue"}}
+# (as chaves do JSON valem em cima dos que estão aqui embaixo)
+CODIGOS = {'NATAL2026': {'c': 1000, 'd': 100}}
+try:
+    CODIGOS.update({str(k).strip().upper(): v for k, v in json.loads(os.environ.get('CODIGOS') or '{}').items() if isinstance(v, dict)})
+except ValueError:
+    print('AVISO: a variável CODIGOS não é um JSON válido; usando só os códigos do server.py')
+
 # Modo X-Treino: clicou, entra na fila. Se outro jogador clicar também, os dois caem na mesma partida 4x4
 # (um contra o outro, o resto das vagas vira bot). Se ninguém aparecer em 10 s, joga contra bots.
 XT_WAIT = 10
@@ -743,6 +754,38 @@ async def news_answer(p, m):
             await push_fl(q)
 
 
+async def redeem(p, m):
+    """Resgate de código: confere, entrega ouro/diamantes/skin e marca na conta pra não repetir."""
+    a, now = p.acc, time.time()
+    if now - getattr(p, 'cod_t', 0) < 1.5:      # evita ficar chutando código em sequência
+        return await p.send(t='coderr', m='Calma! Espere um instante e tente de novo.')
+    p.cod_t = now
+    code = re.sub(r'[^A-Z0-9_-]', '', str(m.get('c', '')).upper())[:24]
+    item = CODIGOS.get(code)
+    if not code or not item:
+        return await p.send(t='coderr', m='Código inválido.')
+    used = a.setdefault('cods', [])
+    if code in used:
+        return await p.send(t='coderr', m='Você já resgatou este código.')
+    c, d = clamp(item.get('c', 0)), clamp(item.get('d', 0))
+    skin = str(item.get('skin', ''))
+    skin = skin if skin in SKINS else ''
+    if skin and skin in a['own']:
+        if not (c or d):                        # só dava uma skin que a pessoa já tem: não gasta o código
+            return await p.send(t='coderr', m='Você já tem a skin deste código.')
+        skin = ''
+    used.append(code)
+    a['wallet']['c'] = clamp(a['wallet'].get('c', 0) + c)
+    a['wallet']['d'] = clamp(a['wallet'].get('d', 0) + d)
+    if skin:
+        a['own'] = clean_own(list(a['own']) + [skin])
+    pin_inf(a)
+    dirty.discard(a['user'])
+    await store.put(a)
+    await p.send(t='acc', acc=await full_snap(a))
+    await p.send(t='codok', c=c, d=d, skin=skin)
+
+
 async def seed_gift():
     a = await store.get(GIFT_USER)
     if not a:
@@ -836,6 +879,8 @@ async def handle(p, m):
         xq_remove(p)
     elif t == 'nw':
         await news_answer(p, m)
+    elif t == 'cod':
+        await redeem(p, m)
 
 
 async def ws_handler(req):
