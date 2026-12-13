@@ -14,8 +14,17 @@ ARMAS = {0: (14, 0.07), 1: (34, 0.38)}   # G36C, SL8 -> (dano no corpo, interval
 VITORIAS = 3                              # melhor de 5 rounds
 IMUNE = 1.0                               # segundos de imunidade (todo mundo) assim que o round começa ("JÁ!")
 USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
+# v14: armas novas. Cada arma tem um slot (0 = principal, 1 = secundária) e (dano no corpo, intervalo mínimo em s).
+# G36C, UMP-45 e Benelli M4 ocupam o slot 0; SL8 e FX9D o slot 1. Cabeça = dano x2.
+WSLOT = {'g36c': 0, 'ump45': 0, 'bnl': 0, 'sl8': 1, 'fx9d': 1}
+WSTAT = {'g36c': (14, 0.07), 'ump45': (11, 0.05), 'bnl': (46, 0.5), 'sl8': (34, 0.38), 'fx9d': (20, 0.12)}
 SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl8_padrao', 'sl8_camo', 'sl8_magma', 'sl8_neon', 'sl8_ouro'}
+for _w in ('ump45', 'bnl', 'fx9d'):
+    for _k in ('padrao', 'camo', 'neon', 'magma', 'ouro', 'sangue'):
+        SKINS.add(_w + '_' + _k)
 DEF_EQ = ['g36c_padrao', 'sl8_padrao']
+DEF_OWN = {'g36c_padrao', 'sl8_padrao', 'ump45_padrao', 'bnl_padrao', 'fx9d_padrao'}   # armas padrão: todo mundo já tem
+wtype = lambda sid: str(sid).split('_')[0]
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
 STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM', 'the_adm_dh': 'ADM'}
 VFU = set()                               # contas com selo de verificado (aceitaram o convite do desenvolvedor)
@@ -140,12 +149,12 @@ def clamp(x, hi=10 ** 7):
 
 def clean_own(o):
     o = {x for x in (o if isinstance(o, list) else []) if x in SKINS}
-    return sorted(o | set(DEF_EQ))
+    return sorted(o | DEF_OWN)
 
 
 def clean_eq(e, own):
     e = e if isinstance(e, list) and len(e) == 2 else DEF_EQ
-    return [e[i] if e[i] in own and e[i][:1] == 'gs'[i] else DEF_EQ[i] for i in (0, 1)]
+    return [e[i] if isinstance(e[i], str) and e[i] in own and WSLOT.get(wtype(e[i])) == i else DEF_EQ[i] for i in (0, 1)]
 
 
 def hpw(pw, salt):
@@ -347,6 +356,12 @@ class Match:
             return
         w = 1 if m.get('w') == 1 else 0
         dano, gap = ARMAS[w]
+        try:                              # v14: dano e cadência vêm da arma equipada naquele slot
+            wt = wtype(p.acc['eq'][w])
+            if WSLOT.get(wt) == w:
+                dano, gap = WSTAT[wt]
+        except (TypeError, KeyError, IndexError, AttributeError):
+            pass
         now = time.time()
         if p.ck.get('ohk'):
             dano = 100                    # menu cheat: hit kill
