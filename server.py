@@ -3,10 +3,11 @@ Rodar local:  pip install -r requirements.txt  &&  python server.py   ->  http:/
 Contas: se existir a variável DATABASE_URL (Postgres, ex.: Neon) elas ficam salvas lá pra sempre.
 Sem DATABASE_URL elas ficam no arquivo accounts.json (some se o Render reiniciar!).
 """
-import asyncio, hashlib, hmac, json, os, re, secrets, time, traceback
+import asyncio, hashlib, hmac, json, mimetypes, os, re, secrets, time, traceback
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from aiohttp import web, WSMsgType
 
+mimetypes.add_type('image/webp', '.webp')
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(ROOT, 'accounts.json')
 DB_URL = os.environ.get('DATABASE_URL', '')
@@ -22,6 +23,7 @@ SKINS = {'g36c_padrao', 'g36c_camo', 'g36c_neon', 'g36c_magma', 'g36c_ouro', 'sl
 for _w in ('ump45', 'bnl', 'fx9d'):
     for _k in ('padrao', 'camo', 'neon', 'magma', 'ouro', 'sangue'):
         SKINS.add(_w + '_' + _k)
+SKINS.update({'g36c_natal', 'sl8_natal'})   # skins de Natal: só por código
 DEF_EQ = ['g36c_padrao', 'sl8_padrao']
 DEF_OWN = {'g36c_padrao', 'sl8_padrao', 'ump45_padrao', 'bnl_padrao', 'fx9d_padrao'}   # armas padrão: todo mundo já tem
 wtype = lambda sid: str(sid).split('_')[0]
@@ -602,17 +604,21 @@ async def f_request(p, to):
         return await toast(p, 'ID não encontrado.')
     if tgt['code'] in me['friends']:
         return await toast(p, 'Esse jogador já é seu amigo.')
-    if any(r['code'] == tgt['code'] for r in me['reqs']):
-        return await f_accept(p, tgt['code'])
-    if any(r['code'] == me['code'] for r in tgt['reqs']):
-        return await toast(p, 'Pedido já enviado.')
-    tgt['reqs'].append({'code': me['code'], 'name': me['name']})
+    # v16: ao pesquisar o ID o amigo já é adicionado na hora (sem precisar aceitar)
+    for a, b in ((me, tgt), (tgt, me)):
+        a['reqs'] = [r for r in a['reqs'] if r['code'] != b['code']]
+        if b['code'] not in a['friends']:
+            a['friends'].append(b['code'])
+    await store.put(me)
     await store.put(tgt)
+    for a in (me, tgt):
+        q = players.get(a['code'])
+        if q:
+            await push_fl(q)
     q = players.get(tgt['code'])
     if q:
-        await push_fl(q)
-        await toast(q, me['name'] + ' quer ser seu amigo!')
-    await toast(p, 'Pedido enviado!')
+        await toast(q, me['name'] + ' te adicionou como amigo!')
+    await toast(p, tgt['name'] + ' adicionado aos seus amigos!')
 
 
 async def f_accept(p, code):
