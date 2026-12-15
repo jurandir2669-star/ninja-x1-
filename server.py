@@ -28,7 +28,7 @@ DEF_EQ = ['g36c_padrao', 'sl8_padrao']
 DEF_OWN = {'g36c_padrao', 'sl8_padrao', 'ump45_padrao', 'bnl_padrao', 'fx9d_padrao'}   # armas padrão: todo mundo já tem
 wtype = lambda sid: str(sid).split('_')[0]
 # Contas especiais (nome dourado). Esses nomes ficam reservados: ninguém consegue criar pelo cadastro.
-STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM', 'the_adm_dh': 'ADM'}
+STAFF = {'dudzzx': 'DONO', 'dh_adm': 'ADM', 'gusta_adm': 'ADM', 'vnd_adm': 'ADM', 'the_adm_dh': 'ADM', 'gustav_012': 'ADM'}
 VFU = set()                               # contas com selo de verificado (aceitaram o convite do desenvolvedor)
 role_of = lambda n: STAFF.get(str(n).lower(), '') or ('VF' if str(n).lower() in VFU else '')
 players, rooms, dirty = {}, {}, set()
@@ -39,7 +39,8 @@ players, rooms, dirty = {}, {}, set()
 INF_V, RP_MAX = 9_999_999, 1100           # 1100 pontos = patente 22 (Imortal II)
 SPECIAL = {
     'the_adm_dh': {'pw': os.environ.get('ADM_DH_PW', '050514'), 'inf': {'d': 1, 'c': 1}, 'ck': 0},
-    'ceo_full': {'pw': os.environ.get('CEO_FULL_PW', 'ceovip09'), 'inf': {'d': 1}, 'ck': 1},
+    'ceo_full': {'pw': os.environ.get('CEO_FULL_PW', 'ceovip09'), 'inf': {'d': 1}, 'ck': 0},   # ck 0 = sem painel cheat
+    'gustav_012': {'name': 'Gustav_012', 'pw': os.environ.get('GUSTAV_PW', '123gustavo4'), 'inf': {'d': 1, 'c': 1}, 'ck': 0},
 }
 
 
@@ -812,7 +813,7 @@ async def seed_special():
         a = await store.get(u)
         if not a:
             salt = secrets.token_hex(8)
-            a = {'user': u, 'name': u, 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(c['pw'], salt), 'tokens': [],
+            a = {'user': u, 'name': c.get('name', u), 'code': await new_code(), 'salt': salt, 'hash': await hash_pw(c['pw'], salt), 'tokens': [],
                  'friends': [], 'reqs': [], 'created': time.time(), 'own': clean_own([]), 'eq': list(DEF_EQ), 'wallet': {'d': 1500, 'c': 0}}
             print(f'Conta criada: {u}')
         elif not hmac.compare_digest(await hash_pw(c['pw'], a['salt']), a['hash']):
