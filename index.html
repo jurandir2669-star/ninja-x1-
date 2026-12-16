@@ -522,7 +522,7 @@ async function boot(){
  ninja.traverse(o=>{if(o.isSkinnedMesh)o.frustumCulled=false});S.add(ninja);
  mixer=new THREE.AnimationMixer(ninja);[...nj.animations,...mo.animations,...pe.animations,...vi.animations].forEach(c=>clips[c.name]=c);
  pod=new THREE.Group();pod.add(new THREE.Mesh(new THREE.CylinderGeometry(1,1.1,.16,48),new THREE.MeshStandardMaterial({color:0x17181c,roughness:.5,metalness:.4})));
- const rg=new THREE.Mesh(new THREE.TorusGeometry(1.01,.025,8,64),new THREE.MeshBasicMaterial({color:0xff1e2d}));rg.rotation.x=Math.PI/2;rg.position.y=.08;pod.add(rg);pod.position.set(303.5,-.08,0);S.add(pod);const rim=new THREE.PointLight(0xaec4ff,2.4,10);rim.position.set(301.8,2.4,-2.4);S.add(rim);const fl=new THREE.PointLight(0xffffff,1.4,10);fl.position.set(299.6,2,3);S.add(fl);
+ const rg=new THREE.Mesh(new THREE.TorusGeometry(1.01,.025,8,64),new THREE.MeshBasicMaterial({color:0xff1e2d}));rg.rotation.x=Math.PI/2;rg.position.y=.08;pod.add(rg);pod.position.set(303.5,-.08,0);S.add(pod);const rim=new THREE.PointLight(0xaec4ff,2.4,10);rim.position.set(301.8,2.4,-2.4);S.add(rim);const fl=new THREE.PointLight(0xffffff,1.4,10);fl.position.set(299.6,2,3);S.add(fl);pod.userData.rim=rim;pod.userData.fl=fl;
  const cv=document.createElement('canvas');cv.width=cv.height=256;const cx=cv.getContext('2d'),gd=cx.createRadialGradient(128,128,10,128,128,128);gd.addColorStop(0,'rgba(125,140,180,.9)');gd.addColorStop(1,'rgba(125,140,180,0)');cx.fillStyle=gd;cx.fillRect(0,0,256,256);
  const bd=new THREE.Mesh(new THREE.PlaneGeometry(5.5,5.5),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false,fog:false}));bd.position.set(303.5,1.2,-1.6);bd.visible=false;S.add(bd);
 }
@@ -567,7 +567,15 @@ function update(dt){
  const k=1-Math.exp(-dt*12);Rm.x+=(Rm.tx-Rm.x)*k;Rm.y+=(Rm.ty-Rm.y)*k;Rm.z+=(Rm.tz-Rm.z)*k;let dr=Math.atan2(Math.sin(Rm.tr-Rm.r),Math.cos(Rm.tr-Rm.r));Rm.r+=dr*k;
  if(ninja){ninja.position.set(Rm.x,Rm.y,Rm.z);ninja.rotation.y=Rm.r+Math.PI}
  for(const o of tr)if(o.t>0){o.t-=dt;o.l.material.opacity=Math.max(0,o.t/.08);if(o.t<=0)o.l.visible=false}
- if(mm){ninja.visible=HUB&&!spCur;pod.visible=HUB;ninja.position.set(303.5,0,0);ninja.rotation.y=.75+Math.sin(t*.5)*.12;SPL.forEach(o=>{if(o)o.g.visible=HUB&&o===spCur});if(spCur){spCur.g.position.set(303.5,0,0);spCur.g.rotation.y=-.3;spCur.mix.update(dt)}cam.position.set(300,1.25,3.5);cam.rotation.set(-.05,0,0,'YXZ');return}
+ if(mm){ninja.visible=HUB&&!spCur;pod.visible=HUB;
+  /* v15: personagem do menu sempre inteiro na tela, no espaço livre à direita do quadro 16:9 (calculado pelo tamanho real da tela) */
+  const W=innerWidth,H=innerHeight,Fw=Math.min(W,H*16/9),Fh=Fw*9/16,fx=(W-Fw)/2,fy=(H-Fh)/2,th=Math.tan(cam.fov*Math.PI/360);
+  const D=1.75*H/(2*.4*Fh*th),nf=1-2*(fy+.9*Fh)/H,cy=-nf*D*th,nx=2*(fx+.85*Fw)/W-1,px=300+nx*D*th*(W/H);
+  cam.position.set(300,cy,D);cam.rotation.set(0,0,0,'YXZ');
+  ninja.position.set(px,0,0);ninja.rotation.y=.75+Math.sin(t*.5)*.12;
+  pod.position.set(px,-.08,0);pod.scale.set(.5,1,.5);
+  if(pod.userData.rim){pod.userData.rim.position.set(px-1.7,2.4,-2.4);pod.userData.fl.position.set(px-3.9,2,3)}
+  SPL.forEach(o=>{if(o)o.g.visible=HUB&&o===spCur});if(spCur){spCur.g.position.set(px,0,0);spCur.g.rotation.y=-.3;spCur.mix.update(dt)}return}
  // contagem
  if(mode==='count'){const e=t-roundT,n=e<1?0:e>=4?-1:Math.ceil(4-e);if(n!==lastTick){lastTick=n;if(n>0)beep(520,.12,.2);msg(n>0?String(n):n===0?(OFF==='treino'?'TREINO':'ROUND '+$('rn').textContent.slice(6)):'',1200)}}
  if(OFF)offUpdate(dt);else if(NET)for(const b of bots)botUpdate(b,dt); // online: move e anima os outros jogadores
