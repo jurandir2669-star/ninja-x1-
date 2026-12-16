@@ -74,8 +74,7 @@ XT_WAIT = 10
 XT_NAMES = (['Kenji', 'Aiko', 'Ryu', 'Hana'], ['Viper', 'Ghost', 'Kuro', 'Raze'])
 XT_LV = [2, 3, 2, 1]
 BOT_DANO = 10                             # dano do bot por acerto (cabeça = x2)
-xq = []                                   # fila do X-Treino: [jogador, hora que entrou, mapa]
-mapa_de = lambda v: 'ilha' if v == 'ilha' else 'arena'
+xq = []                                   # fila do X-Treino: [jogador, hora que entrou]
 
 
 # ------------------------------------------------------------------ armazenamento
@@ -246,13 +245,12 @@ class Room:
     def __init__(s, host):
         s.id, s.slots, s.host, s.match, s.xt = secrets.token_hex(3).upper(), [None] * 8, host, None, False
         s.slots[0] = host
-        s.map = 'arena'
 
     def members(s):
         return [p for p in s.slots if p]
 
     def state(s):
-        return {'id': s.id, 'host': s.host.code, 'busy': bool(s.match), 'map': s.map,
+        return {'id': s.id, 'host': s.host.code, 'busy': bool(s.match),
                 'slots': [{'code': p.code, 'name': p.name, 'role': p.role} if p else None for p in s.slots]}
 
     async def push(s):
@@ -279,7 +277,6 @@ class Match:
             q.idx = r.slots.index(q)
             q.team = 1 if q.idx < 4 else 2
             q.state, q.match, q.hp, q.mk, q.mhs = 'match', s, 100, 0, 0
-            q.pronto = False              # o celular já carregou o mapa?
 
     def units(s):
         return s.pl + s.bots
@@ -299,11 +296,7 @@ class Match:
         info = [{'idx': q.idx, 'code': q.code, 'name': q.name, 'team': q.team, 'role': q.role} for q in s.pl]
         info += [{'idx': b.idx, 'code': '', 'name': b.name, 'team': b.team, 'role': '', 'bot': 1, 'lv': b.lv} for b in s.bots]
         for q in s.pl:
-            await q.send(t='match', players=info, you=q.idx, host=s.host.idx, xt=1 if s.r.xt else 0, map=s.r.map)
-        if s.r.map != 'arena':            # mapa grande: espera todo mundo carregar (no máximo 45 s)
-            fim = time.time() + 45
-            while s.alive and time.time() < fim and any(not q.pronto for q in s.pl):
-                await asyncio.sleep(0.25)
+            await q.send(t='match', players=info, you=q.idx, host=s.host.idx, xt=1 if s.r.xt else 0)
         await asyncio.sleep(1)
         await s.round_start()
 
@@ -473,11 +466,10 @@ async def match_drop(p):
         asyncio.create_task(s.r.push())
 
 
-async def room_new(p, m='arena'):
+async def room_new(p):
     if p.room:
         return await p.room.push()
     r = Room(p)
-    r.map = m
     rooms[r.id], p.room, p.state = r, r, 'lobby'
     await r.push()
 
@@ -513,26 +505,26 @@ def xq_remove(p):
         p.state = 'menu'
 
 
-async def xq_join(p, m):
+async def xq_join(p):
     if p.match:
         return
     if p.room:
         await room_leave(p)
     xq_remove(p)
-    xq.append([p, time.time(), m])
+    xq.append([p, time.time()])
     p.state = 'queue'
-    iguais = [e[0] for e in xq if e[2] == m]
-    if len(iguais) >= 2:              # já tinha alguém esperando nesse mapa: mesma partida
-        await xt_start(iguais[:8], m)
+    iguais = [e[0] for e in xq]
+    if len(iguais) >= 2:              # já tinha alguém esperando: mesma partida
+        await xt_start(iguais[:8])
     else:
         await p.send(t='xq', sec=XT_WAIT)
 
 
-async def xt_start(ps, m):
+async def xt_start(ps):
     for q in ps:
         xq_remove(q)
     r = Room(ps[0])
-    r.xt, r.slots, r.map = True, [None] * 8, m
+    r.xt, r.slots = True, [None] * 8
     order = [0, 4, 1, 5, 2, 6, 3, 7]  # um de cada lado, alternando
     for q, i in zip(ps, order):
         r.slots[i], q.room, q.state, q.inv = q, r, 'lobby', {}
@@ -550,7 +542,7 @@ async def xt_close(r):
 
 async def xq_tick():
     now = time.time()
-    for p, t0, _ in list(xq):
+    for p, t0 in list(xq):
         if now - t0 >= XT_WAIT:       # ninguém apareceu: vai contra bots
             xq_remove(p)
             await p.send(t='xsolo')
@@ -842,14 +834,7 @@ async def handle(p, m):
     a = p.acc
     if t == 'rc':
         xq_remove(p)
-        await room_new(p, mapa_de(m.get('m')))
-    elif t == 'rmp':                      # o dono da sala escolhe o mapa
-        r = p.room
-        if r and r.host is p and not r.match and not r.xt:
-            r.map = mapa_de(m.get('m'))
-            await r.push()
-    elif t == 'mr' and p.match:
-        p.pronto = True
+        await room_new(p)
     elif t == 'ri':
         await room_invite(p, str(m.get('to', '')))
     elif t == 'ra':
@@ -897,7 +882,7 @@ async def handle(p, m):
     elif t == 'bst' and p.match:
         await p.match.bot_state(p, m)
     elif t == 'xq':
-        await xq_join(p, mapa_de(m.get('m')))
+        await xq_join(p)
     elif t == 'xl':
         xq_remove(p)
     elif t == 'nw':
