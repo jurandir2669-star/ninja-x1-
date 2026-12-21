@@ -1263,14 +1263,14 @@ function ckDraw(){ckF++;const W=innerWidth,H=innerHeight,dp=Math.min(2,devicePix
   if(CH.dist)EX.fillText(Math.round(Math.hypot(b.x-P.x,b.z-P.z))+'m',x+w/2,fy+12)}}
 </script>
 <style>
-.ov{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;overflow:auto;padding:16px;box-sizing:border-box;background:linear-gradient(#0b1245,#05081f);color:#fff;text-align:center;touch-action:pan-y}
-.ov.on{display:flex}.ov *{touch-action:pan-y}.ov>div{width:min(100%,560px);margin:auto}
-.ov button{font:inherit;font-weight:700;color:#fff;background:#1b2a7a;border:2px solid #6f8cff;border-radius:8px;padding:10px 14px;margin:4px;cursor:pointer}
-.ov button.sel{background:#ffd21f;color:#000;border-color:#fff}.ov .bb{display:block;height:auto;line-height:1.2;width:100%;font-size:22px;padding:18px;margin:10px 0}
-.ov input,.ov textarea{font:inherit;width:100%;box-sizing:border-box;margin:5px 0;padding:10px;border-radius:8px;border:2px solid #6f8cff;background:#fff;color:#000;user-select:text}
+.sui{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;overflow:auto;padding:16px;box-sizing:border-box;background:linear-gradient(#0b1245,#05081f);color:#fff;text-align:center;touch-action:pan-y}
+.sui.on{display:flex}.sui *{touch-action:pan-y}.sui>div{width:min(100%,560px);margin:auto}
+.sui button{font:inherit;font-weight:700;color:#fff;background:#1b2a7a;border:2px solid #6f8cff;border-radius:8px;padding:10px 14px;margin:4px;cursor:pointer}
+.sui button.sel{background:#ffd21f;color:#000;border-color:#fff}.sui .bb{display:block;height:auto;line-height:1.2;width:100%;font-size:22px;padding:18px;margin:10px 0}
+.sui input,.sui textarea{font:inherit;width:100%;box-sizing:border-box;margin:5px 0;padding:10px;border-radius:8px;border:2px solid #6f8cff;background:#fff;color:#000;user-select:text}
 #bigm{z-index:70;background:#000b;backdrop-filter:grayscale(1);-webkit-backdrop-filter:grayscale(1);justify-content:center;font-size:clamp(20px,5vw,34px);font-weight:700;overflow-wrap:anywhere}
 </style>
-<div id="adm" class="ov"><div></div></div><div id="gft" class="ov"><div></div></div><div id="bigm" class="ov"><div></div></div>
+<div id="adm" class="sui"><div></div></div><div id="gft" class="sui"><div></div></div><div id="bigm" class="sui"><div></div></div>
 <script>
 (()=>{
 let BOX=[],ADM=0,RS={},who=null,last=null;const Q=[];
