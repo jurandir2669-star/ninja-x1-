@@ -532,13 +532,13 @@ function gridColl(root){const C=8,W=140,O=-560,T=[],G=Array.from({length:W*W},()
  return ob}
 const brLoad=()=>BRP||(BRP=new Promise((ok,er)=>{const go=n=>new THREE.GLTFLoader().load(SRV+'/assets/mapa_battle_royale'+n+'.glb',g=>{const m=g.scene;m.updateMatrixWorld(true);
  m.traverse(o=>{if(o.isMesh)[].concat(o.material).forEach(q=>q.side=THREE.DoubleSide);if(/^Loot_/.test(o.name))LOOT.push(o.getWorldPosition(new V3))});
- BRC=gridColl(m);BRM=m;m.visible=false;S.add(m);ok()},undefined,e=>{if(!n)return go('_1');BRP=null;er(e)});go('')}));
+ BRC=gridColl(m);BRM=m;m.visible=false;S.add(m);ok()},x=>{if(mode==='queue'&&brWait&&x.total)$('qs').textContent='Baixando o mapa… '+Math.round(x.loaded/x.total*100)+'%'},e=>{if(!n)return go('_1');BRP=null;er(e)});go('')}));
 const brSpot=()=>LOOT[LI=(LI+11)%LOOT.length];
 // avião, pulo e loot
-let ITEMS=[],PL=null,CH_=null,BXF=null;const LG=new THREE.Group(),BX=document.createElement('button');
+let brWait=0,ITEMS=[],PL=null,CH_=null,BXF=null;const LG=new THREE.Group(),BX=document.createElement('button');
 BX.style.cssText='position:fixed;left:50%;bottom:24%;transform:translateX(-50%);z-index:50;padding:14px 34px;font:700 18px sans-serif;background:#ff1e2d;color:#fff;border:2px solid #fff;border-radius:10px;display:none';
 document.body.appendChild(BX);BX.onpointerdown=e=>{e.stopPropagation();BXF&&BXF()};
-function btn(l,f){BXF=f;if(BX.textContent!==l)BX.textContent=l;BX.style.display=l?'block':'none'}
+function btn(l,f){BXF=f;const x=l&&DEV==='pc'?l+' [F]':l;if(BX.textContent!==x)BX.textContent=x;BX.style.display=l?'block':'none'}
 const MT={},mat=c=>MT[c]||(MT[c]=new THREE.MeshStandardMaterial({color:c,roughness:.7,emissive:c,emissiveIntensity:.25,side:2}));
 const box=(g,w,h,d,x,y,z,c)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);g.add(m);return m};
 function mkPlane(){const g=new THREE.Group(),A=0x4b5560;box(g,13,.2,4.4,0,-.1,0,0x2f343a);box(g,13,.2,4.4,0,3,0,A);box(g,.2,3,4.4,6.5,1.5,0,A);
@@ -595,6 +595,22 @@ const P={x:0,y:0,z:0,vy:0,yaw:0,pitch:0,hp:100,gr:true,w:0,ammo:[30,10],next:0,r
 // v11: todo mundo mais rápido. WSPD = andar, RSPD = correr (antes 2.4 / 4.6). BSP = quanto os bots e as animações aceleraram
 const WSPD=3.3,RSPD=6.3,BSP=1.35;P.run=LS.x1run==='0'?0:1;
 const Rm={x:0,y:0,z:0,r:0,tx:0,ty:0,tz:0,tr:0,a:0,w:0,hp:100};
+let DEV=LS.x1dev||'';
+/* notebook sem mouse: WASD anda, setas mira, J/Enter atira, K zoom, Q troca, F pega/pula, H esconde a ajuda */
+(function(){const st=document.createElement('style');st.textContent=`body.pc #zl,body.pc #zr,body.pc #jb,body.pc #fire,body.pc #jump,body.pc #rel,body.pc #swp,body.pc #ads,body.pc #brn,body.pc #bwk,body.pc #emb{display:none!important}
+#kh{position:fixed;left:8px;bottom:8px;z-index:30;background:#000b;color:#fff;font:12px/1.55 sans-serif;padding:8px 11px;border-radius:8px;display:none;pointer-events:none}body.pc.m #kh:not(.off){display:block}
+#dv{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font-family:sans-serif}
+#dv h2{margin:0 0 6px;font-size:26px}#dv p{margin:6px 0 18px;color:#bbb}#dv button{display:inline-block;margin:6px;padding:16px 28px;font:700 20px sans-serif;background:#16181d;color:#fff;border:2px solid #ff1e2d;border-radius:12px;cursor:pointer}#dv small{display:block;font:400 12px sans-serif;color:#aaa;margin-top:4px}`;document.head.appendChild(st);
+const k=document.createElement('div');k.id='kh';k.innerHTML='<b>NOTEBOOK</b><br>W A S D mover · Espaço pular<br>← ↑ ↓ → mirar · J / Enter atirar<br>K zoom · R recarregar · Q trocar arma<br>F pegar / pular · V correr · H esconde';document.body.appendChild(k)})();
+const vv=document.createElement('div');vv.textContent='v21/12 · mapa BR + notebook';vv.style.cssText='position:fixed;right:6px;bottom:4px;z-index:6;font:10px sans-serif;color:#fff;opacity:.45;pointer-events:none';document.body.appendChild(vv);
+function setDev(d){DEV=d;LS.x1dev=d;document.body.classList.toggle('pc',d==='pc');if(d==='pc'&&document.pointerLockElement)document.exitPointerLock()}
+function devAsk(){const o=document.createElement('div');o.id='dv';o.innerHTML='<div><h2>Onde você vai jogar?</h2><p>Isso muda os controles do jogo.</p><button data-d="pc">💻 NOTEBOOK<small>teclado, sem mouse</small></button><button data-d="mb">📱 CELULAR<small>toque na tela</small></button><p style="font-size:12px;margin-top:16px">Você pode mudar depois em Configurações.</p></div>';
+ o.onclick=e=>{const b=e.target.closest('button');if(b){setDev(b.dataset.d);o.remove()}};document.body.appendChild(o)}
+const dvFirst=!DEV;setDev(DEV||'mb');if(dvFirst){LS.x1dev='';devAsk()}
+let akH=0;function kbLook(dt){const x=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),y=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);akH=x||y?Math.min(akH+dt,1):0;if(x||y){const v=(260+560*akH)*dt;look(x*v,y*v)}}
+function pcKey(e){if(DEV!=='pc'||!document.body.classList.contains('m'))return;const c=e.code;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Tab'].includes(c))e.preventDefault();if(e.repeat)return;
+ if(c==='KeyJ'||c==='Enter')fireHeld=fireEdge=true;else if(c==='KeyK'&&mode==='fight')P.ads^=1;else if(c==='KeyQ'||c==='Tab')swap();
+ else if(c==='KeyF'||c==='KeyE'){if(BX.style.display!=='none'&&BXF)BXF()}else if(c==='KeyH')$('kh').classList.toggle('off')}
 const keys={},joy={id:null,x:0,y:0,ox:0,oy:0};let fireHeld=false,fireEdge=false,jumpReq=false;
 const SPAWN=[[0,-36,Math.PI],[0,36,0]];
 function newRound(m){mode='count';roundT=t;lastTick=-1;dead=false;P.hp=Rm.hp=100;P.ammo=ammo0();P.rl=0;P.vy=0;P.pitch=0;P.ads=0;sp=m.sp;
@@ -620,7 +636,7 @@ function fire(){const W=WS(P.w);if(P.rl>t||t<P.next)return;if(P.ammo[P.w]<=0){re
  if(!OFF)send({t:'sh',o:[o.x,o.y,o.z],d:[d.x,d.y,d.z],w:P.w,h,tg:LH?LH.b.idx:-1});tracer(new V3(.16,-.14,-.7).applyMatrix4(cam.matrixWorld),o.clone().addScaledVector(d,dist));
  if(!(CK&&CH.nr))P.pitch+=W.kick;bang(.5,P.w)}
 
-function update(dt){
+function update(dt){if(DEV==='pc')kbLook(dt);
  const mm=mode==='menu'||mode==='queue'||mode==='splash';
  if(mixer){if(mm){if(menuEmote&&t>=menuEmote.end){menuEmote=null;curA=''}if(!menuEmote)setAnim(0,P.w)}else setAnim(Rm.a,Rm.w);mixer.update(dt)}
  const tf=mm?50:(P.ads?48:75);if(Math.abs(cam.fov-tf)>.05){cam.fov+=(tf-cam.fov)*Math.min(1,dt*12);cam.updateProjectionMatrix()}
@@ -807,6 +823,7 @@ function mkTg(pg,lab,key){const d=addRow(pg,'<span class="cl">'+lab+'</span><but
  mkSl(0,'Sensibilidade da tela',()=>Math.round(ST.sn*10),v=>ST.sn=Math.max(.5,v/10),0,100);
  $('cfp0').insertAdjacentHTML('beforeend','<div class="hr"></div>');
  mkSe(0,'Mira assistida',['Desativado','Normal','Pró'],()=>Math.min(2,ST.as|0),v=>ST.as=v);
+ mkSe(0,'Dispositivo',['Notebook','Celular'],()=>DEV==='pc'?0:1,v=>setDev(v?'mb':'pc'));
  mkTg(0,'Contador de dano','dc');
  mkSe(0,'Aviso',['Desativado','Ativado'],()=>ST.av?1:0,v=>ST.av=v);
  mkTg(1,'Mira automática','au');mkTg(1,'Botão de mira','ab');
@@ -1163,7 +1180,7 @@ const now=()=>performance.now()/1000;let XQT=0,XQI=0,QN='X-TREINO';
 const qTit=n=>$('que').querySelector('h1').firstChild.textContent=n;
 function brStart(){if(mode!=='menu')return;mode='queue';brLoad().catch(()=>{});LI=Math.random()*160|0;let s=10;qTit('BATTLE ROYALE');
  const d=()=>$('qs').innerHTML='16 jogadores · solo<br>Começando em <b style="color:var(--gold)">'+s+' s</b>';
- $('que').style.display='flex';d();clearInterval(XQI);XQI=setInterval(()=>{if(--s>0)return d();clearInterval(XQI);$('qs').textContent='Carregando o mapa…';brLoad().then(()=>{if(mode!=='queue')return;xtHide();offStart('br')},()=>{xtHide();toast('Coloque mapa_battle_royale.glb junto do server.py')})},1000)}
+ $('que').style.display='flex';d();clearInterval(XQI);XQI=setInterval(()=>{if(--s>0)return d();clearInterval(XQI);brWait=1;$('qs').textContent='Carregando o mapa…';brLoad().then(()=>{if(mode!=='queue')return;xtHide();offStart('br')},e=>{xtHide();toast('Mapa não carregou: '+String(e&&e.message||e).slice(0,110))})},1000)}
 function xtHide(){$('que').style.display='none';clearInterval(XQI);XQT=0;if(mode==='queue')mode='menu'}
 function xtSolo(){xtHide();toast('Ninguém apareceu: 4x4 contra bots!');offStart('cs','xt')}
 function xtTick(){if(!XQT)return;const s=Math.max(0,Math.ceil(XQT-now()));$('qs').innerHTML='Procurando outro jogador… <b style="color:var(--gold)">'+s+' s</b><br>Se ninguém clicar em '+QN+', você joga 4x4 contra bots.';if(now()>XQT+3){send({t:'xl'});xtSolo()}}
@@ -1192,9 +1209,9 @@ function setRun(r){P.run=r?1:0;LS.x1run=P.run;$('brn').classList.toggle('sel',!!
 $('brn').onpointerdown=()=>setRun(1);$('bwk').onpointerdown=()=>setRun(0);setRun(P.run);
 $('jump').onpointerdown=()=>jumpReq=true;$('ads').onpointerdown=()=>{if(mode==='fight')P.ads^=1};$('rel').onpointerdown=reload;$('swp').onpointerdown=swap;
 // PC: WASD + mouse (clique para travar o mouse), 1/2 troca arma, R recarrega, Shift anda devagar, V alterna andar/correr
-addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyR')reload();if(e.code==='KeyV'&&!e.repeat)setRun(!P.run);if(e.code==='Digit1'&&P.w)swap();if(e.code==='Digit2'&&!P.w)swap()});addEventListener('keyup',e=>keys[e.code]=0);
+addEventListener('keydown',e=>{keys[e.code]=1;pcKey(e);if(e.code==='KeyR')reload();if(e.code==='KeyV'&&!e.repeat)setRun(!P.run);if(e.code==='Digit1'&&P.w)swap();if(e.code==='Digit2'&&!P.w)swap()});addEventListener('keyup',e=>{keys[e.code]=0;if(DEV==='pc'&&(e.code==='KeyJ'||e.code==='Enter'))fireHeld=false});
 addEventListener('mousemove',e=>{if(document.pointerLockElement)look(e.movementX,e.movementY)});
-addEventListener('mousedown',e=>{if(e.sourceCapabilities&&e.sourceCapabilities.firesTouchEvents)return;if(!document.body.classList.contains('m')||e.target.closest('.b,#ckm'))return;if(!document.pointerLockElement)return $('c').requestPointerLock();if(e.button===0)fireHeld=fireEdge=true});
+addEventListener('mousedown',e=>{if(DEV==='pc')return;if(e.sourceCapabilities&&e.sourceCapabilities.firesTouchEvents)return;if(!document.body.classList.contains('m')||e.target.closest('.b,#ckm'))return;if(!document.pointerLockElement)return $('c').requestPointerLock();if(e.button===0)fireHeld=fireEdge=true});
 addEventListener('mouseup',()=>{if(!fp.id)fireHeld=false});
 addEventListener('contextmenu',e=>e.preventDefault());
 /* ---------- v12: botões com ícone + contador de dano ---------- */
