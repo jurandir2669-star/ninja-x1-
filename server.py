@@ -202,8 +202,12 @@ def reqs_of(a):
     return [{**r, 'role': role_of(r['name'])} for r in a['reqs']]
 
 
+def restr_of(a):
+    return {k: v for k, v in (a.get('restr') or {}).items() if v > time.time()}
+
+
 async def full_snap(a):
-    return {'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
+    return {'adm': 1 if a['user'] == ADM_USER else 0, 'restr': restr_of(a), 'box': a.get('box', []), 'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
             'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a),
             'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', []),
             'news': a.get('news', []), 'inf': a.get('inf') or {}, 'ck': 1 if a.get('ck') else 0}
@@ -664,6 +668,8 @@ async def auth_err(p, e, tok=0):
 
 
 async def login_ok(p, a, tok):
+    if a.get('ban'):
+        return await p.send(t='ban', m=a['ban'])
     old = players.get(a['code'])
     if old and old is not p:
         await leave_all(old)
@@ -674,6 +680,9 @@ async def login_ok(p, a, tok):
     p.acc, p.code, p.name, p.role = a, a['code'], a['name'], role_of(a['user'])
     players[p.code] = p
     await p.send(t='auth', ok=True, user=a['user'], token=tok, acc=await full_snap(a), persist=bool(store.pool))
+    for m in a.pop('avisos', []):
+        await p.send(t='big', m=m)
+        await store.put(a)
 
 
 async def do_auth(p, m):
@@ -829,9 +838,111 @@ async def seed_special():
         await store.put(a)
 
 
+# ---------------------------------------------------------------- Sistema UI (só a conta de dono)
+ADM_USER = 'ceo_full'
+BAN_MSG = ('Olá jogador, sua conduta não foi aceita pelas nossas normas de uso. Desculpe pelo momento '
+           'constrangedor. Crie uma conta novamente e jogue com uma conduta melhor.')
+MSG_MAX = 140
+
+
+async def admin(p, m):
+    if p.acc['user'] != ADM_USER:          # conferido no servidor: ninguém mais consegue usar
+        return
+    async def out(ok, txt, **k):
+        await p.send(t='admr', ok=ok, m=txt, **k)
+    op, txt = str(m.get('op', '')), str(m.get('msg', '')).strip()
+    if len(txt) > (MSG_MAX if op in ('gmsg', 'pmsg') else 300):
+        return await out(False, 'Não dá para escrever um texto desse tamanho.')
+    if op == 'gmsg':
+        if not txt:
+            return await out(False, 'Escreva a mensagem.')
+        alvo = list(players.values())
+        for q in alvo:
+            await q.send(t='big', m=txt)
+        return await out(True, f'Mensagem enviada para {len(alvo)} jogador(es) online.')
+    code = str(m.get('id', '')).strip().upper()
+    a = await store.by_code(code) if code else None
+    if op == 'who':
+        return await p.send(t='admw', id=code, name=a['name'] if a else '')
+    if not a:
+        return await out(False, 'ID não encontrado.')
+    q = players.get(code)
+    if op == 'pmsg':
+        if not txt:
+            return await out(False, 'Escreva a mensagem.')
+        if not q:
+            return await out(False, a['name'] + ' está offline. Envie quando estiver online.')
+        await q.send(t='big', m=txt)
+    elif op == 'ban':
+        if a['user'] == ADM_USER:
+            return await out(False, 'Você não pode banir a conta de dono.')
+        a['ban'] = txt or BAN_MSG
+        if q:
+            await q.send(t='ban', m=a['ban'])
+            await leave_all(q)
+            q.acc = None
+    elif op == 'unban':
+        if not a.pop('ban', None):
+            return await out(False, a['name'] + ' não está banido.')
+        a.setdefault('avisos', []).append(txt or 'Sua conta foi desbanida. Bom jogo!')
+    elif op == 'restr':
+        modes = [x for x in m.get('modes', []) if x in ('cs', 'br', 'gl', 'on')]
+        days = clamp(m.get('days'), 30)
+        if not modes:
+            return await out(False, 'Escolha pelo menos um modo.')
+        r = restr_of(a)
+        for k in modes:                    # 0 dias = retira a restrição
+            if days:
+                r[k] = time.time() + days * 86400
+            else:
+                r.pop(k, None)
+        a['restr'] = r
+        if q:
+            if 'on' in r:
+                xq_remove(q)
+                await room_leave(q)
+            await q.send(t='acc', acc=await full_snap(a))
+            await q.send(t='restr')
+    elif op == 'gift':
+        skins = [x for x in m.get('skins', []) if x in SKINS]
+        c, d = clamp(m.get('c')), clamp(m.get('d'))
+        if not (skins or c or d):
+            return await out(False, 'Escolha uma skin, ouro ou diamantes.')
+        a.setdefault('box', []).append({'id': secrets.token_hex(6), 'skins': skins, 'c': c, 'd': d,
+                                        'msg': txt or 'O player CEO Full te deu este presente, abra!'})
+        if q:
+            await q.send(t='box', box=a['box'])
+            await toast(q, 'Você recebeu um presente! Veja na aba de convites.')
+    else:
+        return
+    await store.put(a)
+    await out(True, 'Feito: ' + a['name'])
+
+
+async def gift_open(p, gid):
+    a = p.acc
+    g = next((x for x in a.get('box', []) if x['id'] == gid), None)
+    if not g:
+        return
+    a['box'] = [x for x in a['box'] if x is not g]
+    a['own'] = clean_own(list(a['own']) + g['skins'])
+    for k in ('c', 'd'):
+        a['wallet'][k] = clamp(a['wallet'].get(k, 0) + g[k])
+    pin_inf(a)
+    dirty.discard(a['user'])
+    await store.put(a)
+    await p.send(t='acc', acc=await full_snap(a))
+
+
 async def handle(p, m):
     t = m.get('t')
     a = p.acc
+    if t == 'adm':
+        return await admin(p, m)
+    if t == 'gop':
+        return await gift_open(p, str(m.get('id', '')))
+    if t in ('rc', 'ra', 'rs', 'xq') and 'on' in restr_of(a):
+        return await toast(p, 'Sua conta está proibida de jogar online por enquanto.')
     if t == 'rc':
         xq_remove(p)
         await room_new(p)
