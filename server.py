@@ -1071,8 +1071,18 @@ async def asset(req):
     for d in (os.path.join(ROOT, 'assets'), ROOT):
         f = os.path.join(d, n)
         if os.path.isfile(f) and n not in ('server.py', 'accounts.json'):
-            return web.FileResponse(f)
+            return web.FileResponse(f, headers={'Cache-Control': 'public, max-age=86400'})
     raise web.HTTPNotFound()
+
+
+async def manifest(_):
+    # lista de tudo que a tela de carregamento precisa baixar
+    ext = ('.glb', '.webp', '.png', '.jpg', '.jpeg', '.mp3', '.mp4', '.ogg', '.wav')
+    nomes = set()
+    for d in (os.path.join(ROOT, 'assets'), ROOT):
+        if os.path.isdir(d):
+            nomes.update(n for n in os.listdir(d) if n.lower().endswith(ext))
+    return web.json_response(sorted(nomes), headers={'Cache-Control': 'no-store'})
 
 
 async def start_bg(app):
@@ -1084,7 +1094,7 @@ async def start_bg(app):
 
 
 app = web.Application(middlewares=[cors])
-app.add_routes([web.get('/', index), web.get('/ping', ping), web.get('/ws', ws_handler), web.get('/assets/{n}', asset)])
+app.add_routes([web.get('/', index), web.get('/ping', ping), web.get('/ws', ws_handler), web.get('/assets/{n}', asset), web.get('/manifest', manifest)])
 app.on_startup.append(start_bg)
 
 if __name__ == '__main__':

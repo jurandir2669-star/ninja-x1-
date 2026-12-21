@@ -571,10 +571,43 @@ function brAir(dt){const A=AIR;A.px+=28*dt;PL.position.x=A.px;
 function setWorld(){const br=OFF==='br'&&!!BRM;Object.assign(MC,br?MCB:MCA);if(BRM)BRM.visible=br;if(ARS)ARS.visible=!br;if(FLD)FLD.visible=false;useColl(br?[BRC]:MAPM);FOG.near=MC.fog[0];FOG.far=MC.fog[1];cam.near=MC.near;cam.far=MC.far;cam.updateProjectionMatrix()}
 const floorY=(x,z)=>Math.max(0,groundAt(x,10,z));
 
+/* ---------- pré-carregamento total ---------- */
+const KEEP=[];let FILES=[];
+function prog(p,txt){$('lbar').style.width=p+'%';$('ld').textContent=txt+' '+Math.round(p)+'%'}
+async function baixarTudo(){
+ prog(0,'Baixando…');
+ try{FILES=await (await fetch(SRV+'/manifest',{cache:'no-store'})).json()}catch(e){FILES=[];return}
+ let i=0,n=0;
+ const um=async()=>{while(i<FILES.length){const f=FILES[i++],u=SRV+'/assets/'+f;
+  try{const r=await fetch(u,{cache:'no-cache'});if(r.ok){await r.blob();
+   if(/\.(png|jpe?g|webp)$/i.test(f)){const im=new Image();im.src=u;KEEP.push(im);await im.decode()}}}catch(e){console.warn('falhou',f,e)}
+  prog(++n/FILES.length*70,'Baixando…')}};
+ await Promise.all([um(),um(),um(),um()]);
+}
+async function prepararTudo(){
+ const has=f=>FILES.includes(f),jobs=[],extras=[];
+ if(has('mapa_battle_royale.glb')||has('mapa_battle_royale_1.glb'))jobs.push(()=>brLoad());
+ SK.filter(s=>has('sk_'+s.id+'.glb')).forEach(s=>jobs.push(async()=>{const g=await skinGroup(s.id);if(g)extras.push(g)}));
+ [0,1].filter(w=>has('especial_'+(w?'sl8':'g36c')+'.glb')).forEach(w=>jobs.push(async()=>{const o=await loadSpec(w);if(o)extras.push(o.g)}));
+ let n=0;
+ for(const j of jobs){try{await j()}catch(e){console.warn(e)}prog(70+(++n/jobs.length)*25,'Preparando…');await new Promise(r=>setTimeout(r))}
+ prog(97,'Aquecendo os gráficos…');await new Promise(r=>setTimeout(r,50));
+ aquecer(S,cam,extras);aquecer(VS,vcam,extras.map(g=>g.clone()));
+ prog(100,'Pronto!');
+}
+/* desenha tudo uma vez atrás da tela de carregamento: compila os shaders e manda texturas e modelos pra GPU */
+function aquecer(cena,camera,extras){
+ const tmp=new THREE.Group(),antes=[];extras.forEach(g=>{if(!g.parent)tmp.add(g)});cena.add(tmp);
+ cena.traverse(o=>{if(o.isLight)return;antes.push([o,o.visible,o.frustumCulled]);o.visible=true;o.frustumCulled=false});
+ try{R3.compile(cena,camera);R3.render(cena,camera)}catch(e){console.warn(e)}
+ antes.forEach(([o,v,f])=>{o.visible=v;o.frustumCulled=f});
+ [...tmp.children].forEach(g=>tmp.remove(g));cena.remove(tmp);
+}
+
 async function boot(){
- const gl=new THREE.GLTFLoader();let n=0;
- const load=u=>new Promise((ok,er)=>gl.load(SRV+'/assets/'+u,g=>{$('ld').textContent='Carregando '+(++n)+'/5…';$('lbar').style.width=(n/5*100)+'%';ok(g)},undefined,er));
- $('ld').textContent='Carregando 0/4…';
+ const gl=new THREE.GLTFLoader();
+ const load=u=>new Promise((ok,er)=>gl.load(SRV+'/assets/'+u,g=>{ok(g)},undefined,er));
+ $('ld').textContent='Montando o jogo…';
  const[map,nj,mo,pe,vi]=await Promise.all(['map','ninja','morrer','pegar','vitoria'].map(x=>load(x+'.glb')));
  ARS=map.scene;S.add(map.scene);map.scene.traverse(o=>{if(o.isMesh){[].concat(o.material).forEach(m=>m.side=THREE.DoubleSide);mapM.push(o)}});map.scene.updateMatrixWorld(true);MAPM=[...mapM];
  TPL=THREE.SkeletonUtils.clone(nj.scene);ninja=nj.scene;ninja.scale.setScalar(.115);ninja.visible=false;
@@ -942,7 +975,7 @@ $('bx1').onclick=()=>{if(!AUTHED){toast('Entre na sua conta para jogar online');
 $('rb').onclick=afterMatch;$('lv').onclick=()=>toMenu(true);
 $('go').onclick=async()=>{$('splash').style.display='none';$('loadscr').classList.add('on');AC=new(window.AudioContext||window.webkitAudioContext)();new Audio(SRV+'/assets/intro.mp3').play().catch(()=>{});
  try{await document.documentElement.requestFullscreen();screen.orientation.lock('landscape')}catch(e){}
- try{await boot()}catch(e){$('ld').className='err';$('ld').textContent='Erro ao carregar o jogo. Confira o servidor/internet e recarregue.';console.error(e);return}
+ try{await baixarTudo();await boot();await prepararTudo()}catch(e){$('ld').className='err';$('ld').textContent='Erro ao carregar o jogo. Confira o servidor/internet e recarregue.';console.error(e);return}
  $('loadscr').classList.remove('on');mode='menu';menuScene();applyMine();mus.play().catch(()=>{});setNet();if(AUTHED)show('menu');else{showAuth();if(LS.x1t)$('aerr').textContent='Entrando…'}};
 /* ---------- tema de Natal: menu, termos, emotes, perfil ---------- */
 [['bg','ui_home_bg'],['fbg','ui_home_bg'],['spf','ui_splash'],['lf','ui_load'],['authf','ui_login'],['termsf','ui_terms']].forEach(([id,f])=>$(id).style.backgroundImage='url('+A(f+'.jpg')+')');
