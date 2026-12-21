@@ -574,14 +574,29 @@ const floorY=(x,z)=>Math.max(0,groundAt(x,10,z));
 /* ---------- pré-carregamento total ---------- */
 const KEEP=[];let FILES=[];
 function prog(p,txt){$('lbar').style.width=p+'%';$('ld').textContent=txt+' '+Math.round(p)+'%'}
+/* pausa curta que não fica lenta com o app em segundo plano (setTimeout fica) */
+const respira=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>r();c.port2.postMessage(0)});
 async function baixarTudo(){
- prog(0,'Baixando…');
- try{FILES=await (await fetch(SRV+'/manifest',{cache:'no-store'})).json()}catch(e){FILES=[];return}
+ prog(0,'Carregando…');
+ let man;try{man=await (await fetch(SRV+'/manifest',{cache:'no-store'})).json()}catch(e){FILES=[];return}
+ FILES=Object.keys(man);
+ let box=null;
+ try{if(SRV===location.origin&&'serviceWorker' in navigator&&window.caches){
+  await navigator.serviceWorker.register('/sw.js');box=await caches.open('rs-assets');
+  if(!navigator.serviceWorker.controller)await Promise.race([new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true})),new Promise(r=>setTimeout(r,3000))]);
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+ }}catch(e){console.warn(e);box=null}
+ let vs={};try{vs=JSON.parse(LS.x1ver||'{}')}catch(e){}
  let i=0,n=0;
  const um=async()=>{while(i<FILES.length){const f=FILES[i++],u=SRV+'/assets/'+f;
-  try{const r=await fetch(u,{cache:'no-cache'});if(r.ok){await r.blob();
-   if(/\.(png|jpe?g|webp)$/i.test(f)){const im=new Image();im.src=u;KEEP.push(im);await im.decode()}}}catch(e){console.warn('falhou',f,e)}
-  prog(++n/FILES.length*70,'Baixando…')}};
+  try{
+   if(!(box&&vs[f]===man[f]&&await box.match(u))){ // só baixa o que falta ou mudou
+    if(box)await box.delete(u);
+    const r=await fetch(u,{cache:'no-cache'});if(!r.ok)throw r.status;
+    if(box){await box.put(u,r);vs[f]=man[f];LS.x1ver=JSON.stringify(vs)}else await r.blob()} // salva arquivo por arquivo: se fechar, continua de onde parou
+   if(/\.(png|jpe?g|webp)$/i.test(f)){const im=new Image();im.src=u;KEEP.push(im);im.decode().catch(()=>{})}
+  }catch(e){console.warn('falhou',f,e)}
+  prog(++n/FILES.length*70,'Carregando…')}};
  await Promise.all([um(),um(),um(),um()]);
 }
 async function prepararTudo(){
@@ -590,8 +605,8 @@ async function prepararTudo(){
  SK.filter(s=>has('sk_'+s.id+'.glb')).forEach(s=>jobs.push(async()=>{const g=await skinGroup(s.id);if(g)extras.push(g)}));
  [0,1].filter(w=>has('especial_'+(w?'sl8':'g36c')+'.glb')).forEach(w=>jobs.push(async()=>{const o=await loadSpec(w);if(o)extras.push(o.g)}));
  let n=0;
- for(const j of jobs){try{await j()}catch(e){console.warn(e)}prog(70+(++n/jobs.length)*25,'Preparando…');await new Promise(r=>setTimeout(r))}
- prog(97,'Aquecendo os gráficos…');await new Promise(r=>setTimeout(r,50));
+ for(const j of jobs){try{await j()}catch(e){console.warn(e)}prog(70+(++n/jobs.length)*25,'Preparando…');await respira()}
+ prog(97,'Aquecendo os gráficos…');await respira();
  aquecer(S,cam,extras);aquecer(VS,vcam,extras.map(g=>g.clone()));
  prog(100,'Pronto!');
 }

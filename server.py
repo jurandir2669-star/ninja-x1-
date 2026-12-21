@@ -1082,7 +1082,41 @@ async def manifest(_):
     for d in (os.path.join(ROOT, 'assets'), ROOT):
         if os.path.isdir(d):
             nomes.update(n for n in os.listdir(d) if n.lower().endswith(ext))
-    return web.json_response(sorted(nomes), headers={'Cache-Control': 'no-store'})
+    # nome -> versão (muda só quando o conteúdo do arquivo muda)
+    out = {}
+    for n in sorted(nomes):
+        p = next(p for p in (os.path.join(ROOT, 'assets', n), os.path.join(ROOT, n)) if os.path.isfile(p))
+        if n not in VERSOES:
+            with open(p, 'rb') as fh:
+                VERSOES[n] = hashlib.md5(fh.read()).hexdigest()[:10]
+        out[n] = VERSOES[n]
+    return web.json_response(out, headers={'Cache-Control': 'no-store'})
+
+
+VERSOES = {}
+# service worker: entrega os arquivos salvos no celular, sem baixar de novo
+SW = '''
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', e => {
+  const q = e.request;
+  if (q.method !== 'GET' || !new URL(q.url).pathname.startsWith('/assets/')) return;
+  e.respondWith((async () => {
+    const c = await caches.open('rs-assets'), r = await c.match(q.url);
+    if (!r) return fetch(q);
+    const m = /bytes=(\\d+)-(\\d*)/.exec(q.headers.get('range') || '');
+    if (!m) return r;
+    const b = await r.blob(), ini = +m[1], fim = m[2] ? +m[2] : b.size - 1;
+    return new Response(b.slice(ini, fim + 1), {status: 206, headers: {
+      'Content-Type': r.headers.get('Content-Type'), 'Content-Length': String(fim - ini + 1),
+      'Content-Range': 'bytes ' + ini + '-' + fim + '/' + b.size, 'Accept-Ranges': 'bytes'}});
+  })());
+});
+'''
+
+
+async def sw(_):
+    return web.Response(text=SW, content_type='application/javascript', headers={'Cache-Control': 'no-cache'})
 
 
 async def start_bg(app):
@@ -1094,7 +1128,7 @@ async def start_bg(app):
 
 
 app = web.Application(middlewares=[cors])
-app.add_routes([web.get('/', index), web.get('/ping', ping), web.get('/ws', ws_handler), web.get('/assets/{n}', asset), web.get('/manifest', manifest)])
+app.add_routes([web.get('/', index), web.get('/ping', ping), web.get('/ws', ws_handler), web.get('/assets/{n}', asset), web.get('/manifest', manifest), web.get('/sw.js', sw)])
 app.on_startup.append(start_bg)
 
 if __name__ == '__main__':
