@@ -650,7 +650,7 @@ let DEV=LS.x1dev||'';
 #dv{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font-family:sans-serif}
 #dv h2{margin:0 0 6px;font-size:26px}#dv p{margin:6px 0 18px;color:#bbb}#dv button{display:inline-block;margin:6px;padding:16px 28px;font:700 20px sans-serif;background:#16181d;color:#fff;border:2px solid #ff1e2d;border-radius:12px;cursor:pointer}#dv small{display:block;font:400 12px sans-serif;color:#aaa;margin-top:4px}`;document.head.appendChild(st);
 const k=document.createElement('div');k.id='kh';k.innerHTML='<b>NOTEBOOK</b><br>W A S D mover · Espaço pular<br>← ↑ ↓ → mirar · J / Enter atirar<br>K zoom · R recarregar · Q trocar arma<br>F pegar / pular · V correr · H esconde';document.body.appendChild(k)})();
-const vv=document.createElement('div');vv.textContent='v25/12 · squad';vv.style.cssText='position:fixed;right:6px;bottom:4px;z-index:6;font:10px sans-serif;color:#fff;opacity:.45;pointer-events:none';document.body.appendChild(vv);
+const vv=document.createElement('div');vv.textContent='v26/12 · correções';vv.style.cssText='position:fixed;right:6px;bottom:4px;z-index:6;font:10px sans-serif;color:#fff;opacity:.45;pointer-events:none';document.body.appendChild(vv);
 function setDev(d){DEV=d;LS.x1dev=d;document.body.classList.toggle('pc',d==='pc');if(d==='pc'&&document.pointerLockElement)document.exitPointerLock()}
 function devAsk(){const o=document.createElement('div');o.id='dv';o.innerHTML='<div><h2>Onde você vai jogar?</h2><p>Isso muda os controles do jogo.</p><button data-d="pc">💻 NOTEBOOK<small>teclado, sem mouse</small></button><button data-d="mb">📱 CELULAR<small>toque na tela</small></button><p style="font-size:12px;margin-top:16px">Você pode mudar depois em Configurações.</p></div>';
  o.onclick=e=>{const b=e.target.closest('button');if(b){setDev(b.dataset.d);o.remove()}};document.body.appendChild(o)}
@@ -766,7 +766,7 @@ function netRound(m){$('imn').classList.remove('on');mode='count';roundT=t;lastT
  bots.forEach(b=>{if(b.gone||b.idx===undefined)return;const s1=sp(b.idx);b.x=b.tx=s1.x;b.z=b.tz=s1.z;b.y=b.ty=P.y;b.r=b.tr=s1.yaw;b.alive=true;b.hp=100;b.a=5;b.cur='';
   if(!b.net){b.sx=b.x;b.sz=b.z;b.h=s1.yaw+Math.PI;b.tg=null;b.seen=0;b.dest=null;b.flee=0;b.heard=null;b.lastP=null;b.cd=1;b.n=0;b.lastShot=-9}});
  $('sc').textContent=m.w[MYT-1]+' - '+m.w[2-MYT];$('rn').textContent='Round '+m.n;hud()}
-function afterMatch(){const c=OFF==='cs'&&FI!=='xt';offStop();$('rb').textContent='Voltar ao menu';$('rs').style.fontSize='28px';while(bots.length)S.remove(bots.pop().w);document.body.classList.remove('m');$('res').style.display='none';mode='menu';NET=null;menuScene();msg('',0);show(c?'fases':ROOM?'lob':'menu')}
+function afterMatch(){const c=OFF==='cs'&&FI!=='xt';offStop();$('rb').textContent='Voltar ao menu';$('rs').style.fontSize='28px';while(bots.length)S.remove(bots.pop().w);document.body.classList.remove('m');$('res').style.display='none';mode='menu';NET=null;menuScene();msg('',0);show(c?'fases':ROOM&&ROOM.slots.filter(Boolean).length<2?'lob':'menu')}
 function onMsg(m){
  switch(m.t){
  case'auth':if(m.ok){setAcc(m.acc);LS.x1u=m.user;if(m.token)LS.x1t=m.token;AUTHED=true;setNet();$('auth').classList.remove('on');if(!inMatch()&&mode!=='splash'&&!OFF){mode='menu';menuScene();show('menu')}
@@ -1405,46 +1405,37 @@ const sh_=show;show=id=>{sh_(id);tov.style.display='none';if(id==='rkg'){send({t
 </script>
 <script>
 /* cor do time, nick + triângulo, Papai Noel e senha do dono */
-let noelMe=[0,0];
 const tags=new Map(),V=new THREE.Vector3();
-function hat(){const g=new THREE.Group(),M=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8}),add=(geo,c,y,z)=>{const m=new THREE.Mesh(geo,M(c));m.position.set(0,y,z||0);g.add(m)};
- add(new THREE.ConeGeometry(.17,.36,16),0xd3121f,.3);add(new THREE.TorusGeometry(.165,.045,8,20).rotateX(Math.PI/2),0xffffff,.13);add(new THREE.SphereGeometry(.06,10,8),0xffffff,.5);add(new THREE.SphereGeometry(.11,12,10),0xffffff,-.14,.13);return g}
 (function tick(){requestAnimationFrame(tick);const on=document.body.classList.contains('m');
- for(const[b,o]of tags)if(!bots.includes(b)){o.e.remove();if(o.h)S.remove(o.h);tags.delete(b)}
+ for(const[b,o]of tags)if(!bots.includes(b)){o.e.remove();tags.delete(b)}
  for(const b of bots){let o=tags.get(b);
   if(!o){const e=document.createElement('div');e.style.cssText='position:fixed;z-index:5;pointer-events:none;transform:translate(-50%,-100%);text-align:center;font:700 12px sans-serif;text-shadow:0 0 3px #000,0 1px 2px #000;white-space:nowrap;display:none';document.body.appendChild(e);
    o={e};b.g.traverse(x=>{if(!o.head&&x.isBone&&/head|cabe/i.test(x.name))o.head=x});
-   const p=NET&&NET.players.find(p=>p.idx===b.idx);if(p&&p.noel){o.h=hat();S.add(o.h)}tags.set(b,o)}
+   tags.set(b,o)}
   const alive=on&&b.alive&&!b.gone;if(o.head)o.head.getWorldPosition(V);else V.set(b.x,b.y+1.6,b.z);
-  if(o.h){o.h.visible=alive;o.h.position.copy(V);o.h.rotation.y=b.h||0}
   let see=alive;if(see){V.y+=.45;const c=cam.position,dx=V.x-c.x,dy=V.y-c.y,dz=V.z-c.z,l=Math.hypot(dx,dy,dz)||1,hit=cast(c.x,c.y,c.z,dx/l,dy/l,dz/l,l);see=!hit||hit.distance>l-.6;V.project(cam);see=see&&V.z<1}
   o.e.style.display=see?'block':'none';if(see){o.e.style.left=(V.x+1)*innerWidth/2+'px';o.e.style.top=(1-V.y)*innerHeight/2+'px';o.e.style.color=b.team&&b.team===MYT?'#4da3ff':'#ff3b3b';
    const n=b.name||'Bot';if(o.n!==n){o.n=n;o.e.innerHTML=esc(n)+'<br>▼'}}}})();
-const nb=document.createElement('button');nb.className='mini2';
-const dt_=drawTitles;drawTitles=()=>{dt_();if(noelMe[0]){nb.textContent='Papai Noel: '+(noelMe[1]?'ligado':'desligado');tov.prepend(nb)}};nb.onclick=()=>send({t:'noel'});
-const om2=onMsg;onMsg=m=>{if(m.acc)noelMe=[m.acc.noel,m.acc.noel_on];om2(m)};
 </script>
 <script>
 /* squad no menu, espectador, Natal no cofre, sair só no 3º round, rolagem */
-{const c=document.createElement('style');c.textContent='.panel,#pn>.scr,.scr .body{overflow-y:auto!important;touch-action:pan-y!important;max-height:100%}body.spec #hud>*:not(#lv),body.spec #kh{visibility:hidden!important}body.min #menu,body.min #pn{visibility:hidden}';document.head.appendChild(c)}
+{const c=document.createElement('style');c.textContent='.panel,#pn>.scr,.scr .body{overflow-y:auto!important;touch-action:pan-y!important;max-height:100%}body.spec #hud>*:not(#lv),body.spec #kh{visibility:hidden!important}body.min #menu>*:not(#bemo),body.min #pn{visibility:hidden}';document.head.appendChild(c)}
 const mk=(css,html)=>{const e=document.createElement('div');e.style.cssText='position:fixed;display:none;'+css;e.innerHTML=html||'';document.body.appendChild(e);return e};
-const bar=mk('left:50%;bottom:10px;transform:translateX(-50%);z-index:20;gap:6px;white-space:nowrap',['Menu','Honras','Equipes','Começar','Sair do grupo'].map(n=>'<button class="mini2" style="padding:9px 10px">'+n+'</button>').join(''));
+const bar=mk('left:50%;top:10px;transform:translateX(-50%);z-index:20;gap:6px;white-space:nowrap',['Menu','Honras','Equipes','Começar','Sair do grupo'].map(n=>'<button class="mini2" style="padding:9px 10px">'+n+'</button>').join(''));
 bar.onclick=e=>{const n=e.target.textContent;if(n==='Menu')document.body.classList.toggle('min');if(n==='Honras'){drawTitles();tov.style.display='block'}
  if(n==='Equipes'){document.body.classList.remove('min');show('lob');drawLobby()}if(n==='Começar')send({t:'rs'});if(n==='Sair do grupo'){send({t:'rl'});ROOM=null;show('menu')}};
 const sw=mk('left:50%;bottom:16px;transform:translateX(-50%);z-index:30','<button class="mini2" style="padding:12px 26px">Trocar jogador ▶</button>');let spec=0;sw.onclick=()=>spec++;
-const PT2=new Map(),myHat=hat();let myHead,last=Date.now(),was=0;S.add(myHat);
+const PT2=new Map();let last=Date.now(),was=0;
 for(const ev of['pointerdown','keydown','pointermove'])addEventListener(ev,()=>last=Date.now(),true);
-const up_=update;update=dt=>{up_(dt);const inM=document.body.classList.contains('m'),mn=mode==='menu',others=ROOM&&!inM?ROOM.slots.filter(s=>s&&s.code!==me.code):[];
- for(const[k,o]of PT2)if(!others.some(s=>s.code===k)){S.remove(o.w);if(o.h)S.remove(o.h);o.tag.remove();PT2.delete(k)}
+const up_=update;update=dt=>{up_(dt);const inM=document.body.classList.contains('m'),mn=mode==='menu'&&$('menu').classList.contains('on'),others=ROOM&&!inM?ROOM.slots.filter(s=>s&&s.code!==me.code):[];
+ for(const[k,o]of PT2)if(!others.some(s=>s.code===k)){S.remove(o.w);o.tag.remove();PT2.delete(k)}
  const n=others.length+1;if(n>1&&mn){ninja.position.x=300-(n-1)*.4;pod.visible=false}
  others.forEach((s,i)=>{let o=PT2.get(s.code);if(!o){const g=THREE.SkeletonUtils.clone(TPL);g.scale.setScalar(.115);const w=new THREE.Group();w.add(g);S.add(w);o={w,g,mix:new THREE.AnimationMixer(g),acts:{},cur:'',wp:0,end:0,tag:mk('z-index:6;transform:translate(-50%,-100%);text-align:center;color:#4da3ff;font:700 12px sans-serif;pointer-events:none')};g.traverse(x=>{if(!o.head&&x.isBone&&/head|cabe/i.test(x.name))o.head=x});PT2.set(s.code,o)}
   if(s.eq&&o.eq!==s.eq.join()){o.eq=s.eq.join();skinBot(o,s.eq)}
-  if(t>o.end)banim(o,'IDLE');o.mix.update(dt);o.w.visible=mn;o.w.position.set(300-(n-1)*.4+(i+1)*.8,0,0);o.g.rotation.y=.2;
-  if(s.noel&&!o.h){o.h=hat();S.add(o.h)}if(o.h){o.h.visible=mn&&!!s.noel;o.w.updateMatrixWorld(true);o.head?o.head.getWorldPosition(o.h.position):o.h.position.set(o.w.position.x,1.6,0)}
+  if(t>o.end)banim(o,'IDLE');o.mix.update(dt);o.w.visible=mn;o.w.position.set(300-(n-1)*.4+(i+1)*.8,0,0);o.g.rotation.y=.75;
   const v=o.w.position.clone();v.y=2;cam.updateMatrixWorld();v.project(cam);o.tag.style.display=mn?'block':'none';o.tag.style.left=(v.x+1)*innerWidth/2+'px';o.tag.style.top=(1-v.y)*innerHeight/2+'px';
   const k=s.name+s.title;if(o.k!==k){o.k=k;o.tag.innerHTML=(TT[s.title]?'<img src="'+A('ttl_'+s.title+'.webp')+'" style="width:110px;display:block">':'')+esc(s.name)}});
  bar.style.display=mn&&others.length?'flex':'none';if(!others.length||inM)document.body.classList.remove('min');
- myHat.visible=mn&&!!noelMe[1]&&ninja.visible;if(myHat.visible){if(!myHead)ninja.traverse(x=>{if(!myHead&&x.isBone&&/head|cabe/i.test(x.name))myHead=x});ninja.updateMatrixWorld(true);myHead?myHead.getWorldPosition(myHat.position):myHat.position.set(ninja.position.x,1.6,0)}
  const team=inM&&dead&&mode==='fight'?bots.filter(b=>b.team===MYT&&b.alive&&!b.gone):[];
  document.body.classList.toggle('spec',!!team.length);sw.style.display=team.length?'block':'none';
  if(team.length){const b=team[spec%team.length],h=b.h||0,a=new V3(b.x,b.y+1.7,b.z),d=new V3(-Math.sin(h)*3,.7,-Math.cos(h)*3),l=d.length();d.normalize();const x=cast(a.x,a.y,a.z,d.x,d.y,d.z,l);cam.position.copy(a).addScaledVector(d,x?Math.max(.3,x.distance-.2):l);cam.lookAt(a)}
@@ -1453,10 +1444,7 @@ const up_=update;update=dt=>{up_(dt);const inM=document.body.classList.contains(
 const pe_=pickEmote;pickEmote=i=>{pe_(i);if(ROOM&&!document.body.classList.contains('m'))send({t:'emo',i})};
 const om3=onMsg;onMsg=m=>{
  if(m.t==='emo'){const o=PT2.get(m.code);if(o){o.cur='';banim(o,'EM'+m.i,1);o.end=t+EMD[m.i]}return}
- if(m.t==='room'&&m.room&&!document.body.classList.contains('m')&&!OFF&&m.room.slots.filter(Boolean).length>1){const novo=!ROOM||ROOM.slots.filter(Boolean).length<2;ROOM=m.room;if(novo){show('menu');document.body.classList.add('min')}else if($('lob').classList.contains('on'))drawLobby();return}
+ if(m.t==='room'&&m.room&&!document.body.classList.contains('m')&&!OFF&&(m.room.slots.filter(Boolean).length>1||ROOM&&ROOM.slots.filter(Boolean).length>1)){const novo=!ROOM||ROOM.slots.filter(Boolean).length<2;ROOM=m.room;if(novo){show('menu');document.body.classList.add('min')}else if($('lob').classList.contains('on'))drawLobby();return}
  om3(m);if(m.t==='acc'&&$('cofre').classList.contains('on'))drawCofre()};
-const dc_=drawCofre;drawCofre=()=>{dc_();const c=$('cs').querySelector('.chn');if(!c)return;const[tem,on]=noelMe,st='class="mini2" style="margin:4px;padding:14px';
- c.innerHTML='<button '+st+(on?'':';background:#ff1e2d')+'" data-n="0">Ninja'+(on?'':' ✓')+'</button><button '+st+(on?';background:#ff1e2d':'')+'" data-n="1">Papai Noel'+(on?' ✓':tem?'':' 🔒 código PAPAINOEL')+'</button>';
- c.onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;if(!tem)return toast('Resgate o código PAPAINOEL');if(+b.dataset.n!==(on?1:0))send({t:'noel'})}};
 </script>
 </body></html>

@@ -62,7 +62,7 @@ GIFT_NEWS = {'id': 'dudzzx_vf_1', 'vf': 1, 'gift': {'d': 5000, 'c': 5000},
 # Dá pra criar/trocar códigos sem mexer no código: no Render, crie a variável CODIGOS com um JSON, ex.:
 #   {"NATAL2026": {"c": 500, "d": 50}, "FELIZNATAL": {"skin": "ump45_sangue"}}
 # (as chaves do JSON valem em cima dos que estão aqui embaixo)
-CODIGOS = {'NATAL2026': {'c': 1000, 'd': 100}, 'PAPAINOEL': {'noel': 1},
+CODIGOS = {'NATAL2026': {'c': 1000, 'd': 100},
            'G36NOEL': {'skin': 'g36c_natal'}, 'SL8NOEL': {'skin': 'sl8_natal'}}
 SELO_PW = os.environ.get('SELO_PW', 'Micael Eduardo')   # senha pra dar verificado e patente
 try:
@@ -212,7 +212,7 @@ async def full_snap(a):
     return {'adm': 1 if a['user'] == ADM_USER else 0, 'restr': restr_of(a), 'box': a.get('box', []), 'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
             'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a),
             'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', []),
-            'news': a.get('news', []), 'noel': a.get('noel', 0), 'noel_on': a.get('noel_on', 0), 'title': a.get('title', ''),
+            'news': a.get('news', []), 'title': a.get('title', ''),
             'titles': list(TITLES) if a['user'] == ADM_USER else a.get('titles', []), 'inf': a.get('inf') or {}, 'ck': 1 if a.get('ck') else 0}
 
 
@@ -314,7 +314,7 @@ class Room:
 
     def state(s):
         return {'id': s.id, 'host': s.host.code, 'busy': bool(s.match),
-                'slots': [{'code': p.code, 'name': p.name, 'role': p.role, 'title': p.acc.get('title', ''), 'eq': p.acc.get('eq'), 'noel': p.acc.get('noel_on', 0)} if p else None for p in s.slots]}
+                'slots': [{'code': p.code, 'name': p.name, 'role': p.role, 'title': p.acc.get('title', ''), 'eq': p.acc.get('eq')} if p else None for p in s.slots]}
 
     async def push(s):
         st = s.state()
@@ -363,7 +363,7 @@ class Match:
                 await q.send(**m)
 
     async def run(s):
-        info = [{'idx': q.idx, 'code': q.code, 'name': q.name, 'team': q.team, 'role': q.role, 'noel': q.acc.get('noel_on', 0)} for q in s.pl]
+        info = [{'idx': q.idx, 'code': q.code, 'name': q.name, 'team': q.team, 'role': q.role} for q in s.pl]
         info += [{'idx': b.idx, 'code': '', 'name': b.name, 'team': b.team, 'role': '', 'bot': 1, 'lv': b.lv} for b in s.bots]
         for q in s.pl:
             await q.send(t='match', players=info, you=q.idx, host=s.host.idx, xt=1 if s.r.xt else 0)
@@ -881,9 +881,6 @@ async def redeem(p, m):
             return await p.send(t='coderr', m='Você já tem a skin deste código.')
         skin = ''
     used.append(code)
-    if item.get('noel'):
-        a['noel'] = a['noel_on'] = 1
-        await toast(p, 'Skin de Papai Noel liberada!')
     a['wallet']['c'] = clamp(a['wallet'].get('c', 0) + c)
     a['wallet']['d'] = clamp(a['wallet'].get('d', 0) + d)
     if skin:
@@ -1060,10 +1057,6 @@ async def handle(p, m):
             if p.room and not p.room.xt:
                 await p.room.push()
         return
-    if t == 'noel':
-        a['noel_on'] = 1 if a.get('noel') and not a.get('noel_on') else 0
-        await store.put(a)
-        return await p.send(t='acc', acc=await full_snap(a))
     if t == 'gop':
         return await gift_open(p, str(m.get('id', '')))
     if t in ('rc', 'ra', 'rs', 'xq') and 'on' in restr_of(a):
