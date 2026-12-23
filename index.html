@@ -650,7 +650,7 @@ let DEV=LS.x1dev||'';
 #dv{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font-family:sans-serif}
 #dv h2{margin:0 0 6px;font-size:26px}#dv p{margin:6px 0 18px;color:#bbb}#dv button{display:inline-block;margin:6px;padding:16px 28px;font:700 20px sans-serif;background:#16181d;color:#fff;border:2px solid #ff1e2d;border-radius:12px;cursor:pointer}#dv small{display:block;font:400 12px sans-serif;color:#aaa;margin-top:4px}`;document.head.appendChild(st);
 const k=document.createElement('div');k.id='kh';k.innerHTML='<b>NOTEBOOK</b><br>W A S D mover · Espaço pular<br>← ↑ ↓ → mirar · J / Enter atirar<br>K zoom · R recarregar · Q trocar arma<br>F pegar / pular · V correr · H esconde';document.body.appendChild(k)})();
-const vv=document.createElement('div');vv.textContent='v23/12 · ranking e títulos';vv.style.cssText='position:fixed;right:6px;bottom:4px;z-index:6;font:10px sans-serif;color:#fff;opacity:.45;pointer-events:none';document.body.appendChild(vv);
+const vv=document.createElement('div');vv.textContent='v24/12 · times e Natal';vv.style.cssText='position:fixed;right:6px;bottom:4px;z-index:6;font:10px sans-serif;color:#fff;opacity:.45;pointer-events:none';document.body.appendChild(vv);
 function setDev(d){DEV=d;LS.x1dev=d;document.body.classList.toggle('pc',d==='pc');if(d==='pc'&&document.pointerLockElement)document.exitPointerLock()}
 function devAsk(){const o=document.createElement('div');o.id='dv';o.innerHTML='<div><h2>Onde você vai jogar?</h2><p>Isso muda os controles do jogo.</p><button data-d="pc">💻 NOTEBOOK<small>teclado, sem mouse</small></button><button data-d="mb">📱 CELULAR<small>toque na tela</small></button><p style="font-size:12px;margin-top:16px">Você pode mudar depois em Configurações.</p></div>';
  o.onclick=e=>{const b=e.target.closest('button');if(b){setDev(b.dataset.d);o.remove()}};document.body.appendChild(o)}
@@ -1086,8 +1086,8 @@ const BN={IDLE:'Atirar_',WALK:'Andar_',RUN:'Correr_',SHOOT:'Atirar_',SHOOTWALK:'
 const AK=['IDLE','WALK','RUN','SHOOT','SHOOTWALK','PICK','DIE','WIN'];
 const XTF={n:'X-Treino',e:[1,2,2,3],a:[3,2,1],g:80,d:10};   // X-Treino contra bots: 4 inimigos e 3 aliados
 const useColl=a=>{mapM.length=0;mapM.push(...a)};
-function mkBot(o){const g=THREE.SkeletonUtils.clone(TPL);g.scale.setScalar(.115);const col=o.team?(o.team===MYT?0x8fb8ff:0xff8f8f):0;
- g.traverse(m=>{if(m.isSkinnedMesh){m.frustumCulled=false;if(col){const a=[].concat(m.material).map(x=>{x=x.clone();x.color.set(col);return x});m.material=a.length===1?a[0]:a}}});
+function mkBot(o){const g=THREE.SkeletonUtils.clone(TPL);g.scale.setScalar(.115);const col=o.team&&o.team===MYT?0x3b74ff:0xff2b2b;
+ g.traverse(m=>{if(m.isSkinnedMesh){m.frustumCulled=false;if(col){const a=[].concat(m.material).map(x=>{x=x.clone();x.color.set(col);if(x.emissive)x.emissive.set(col===0x3b74ff?0x001455:0x550000);return x});m.material=a.length===1?a[0]:a}}});
  const w=new THREE.Group();w.add(g);S.add(w);
  const b=Object.assign({w,g,mix:new THREE.AnimationMixer(g),acts:{},cur:'',y:0,h:0,hp:100,alive:true,lv:2,team:0,cd:0,n:0,st:0,stT:0,seen:0,sn:0,dieT:0,last:-9,kills:0,dmg:0,name:'',style:'wander',hx:0,hz:0,ph:0},o);
  b.sx=b.x;b.sz=b.z;b.h0=b.h;bots.push(b);return b}
@@ -1330,7 +1330,9 @@ const btn=(d,txt,f,cls)=>{const b=el('button',txt,d,cls);b.onclick=()=>f(b);retu
 const adm=o=>{if(!ready)return toast('Sem conexão com o servidor');send({t:'adm',...o})};
 const idBox=d=>{const i=inp(d,'ID do player'),n=el('div','',d);who=n;i.maxLength=6;i.oninput=()=>{n.textContent='';const v=i.value.trim().toUpperCase();if(v.length===6)adm({op:'who',id:v})};return i};
 function page(title,back,f){const d=body('adm');el('h2',title,d);f(d);last=el('p','',d);btn(d,'Voltar',back)}
-const home=()=>page('Sistema UI',()=>close('adm'),d=>{btn(d,'Advertências',warn,'bb');btn(d,'Enviar presente',gift,'bb');btn(d,'Mensagem',msgs,'bb')});
+const home=()=>page('Sistema UI',()=>close('adm'),d=>{btn(d,'Advertências',warn,'bb');btn(d,'Enviar presente',gift,'bb');btn(d,'Mensagem',msgs,'bb');btn(d,'Dar verificado',()=>selo(false),'bb');btn(d,'Dar patente',()=>selo(true),'bb')});
+const selo=pat=>page(pat?'Dar patente':'Dar verificado',home,d=>{const i=idBox(d);let s;if(pat){s=el('select','',d);RK.forEach((n,k)=>el('option',n,s).value=k)}const pw=inp(d,'Senha');pw.type='password';
+ btn(d,'Enviar',()=>adm({op:pat?'rank':'vf',id:i.value,pw:pw.value,rk:s?+s.value:0}))});
 const warn=()=>page('Advertências',home,d=>{btn(d,'Banimento',ban,'bb');btn(d,'Desbanimento',unban,'bb');btn(d,'Advertências atualizadas',restr,'bb')});
 const ban=()=>page('Banimento',warn,d=>{const i=idBox(d),m=inp(d,'Mensagem de banimento (vazio = mensagem automática)','area');m.maxLength=300;btn(d,'Banir',()=>{if(confirm('Banir o ID '+i.value.toUpperCase()+'?'))adm({op:'ban',id:i.value,msg:m.value})})});
 const unban=()=>page('Desbanimento',warn,d=>{const i=idBox(d),m=inp(d,'Por que foi desbanido?','area');m.maxLength=300;btn(d,'Desbanir',()=>adm({op:'unban',id:i.value,msg:m.value}))});
@@ -1348,11 +1350,9 @@ const write=all=>page(all?'Mensagem global':'Mensagem para um player',msgs,d=>{c
  btn(d,'Enviar',()=>{if(m.value.trim().length>140){last.textContent='Não dá para escrever um texto desse tamanho.';return}adm({op:all?'gmsg':'pmsg',id:i?i.value:'',msg:m.value})})});
 
 /* mensagem no meio da tela: 3 s, pausa offline, sai da partida online */
-function big(txt){Q.push(txt);if(Q.length===1)nextBig()}
-function nextBig(){if(mode==='queue'){send({t:'xl'});xtHide()}
- if(NET&&inMatch())toMenu(true);
- PAUSE=1;if(document.pointerLockElement)document.exitPointerLock();body('bigm').textContent=Q[0];
- setTimeout(()=>{Q.shift();if(Q.length)return nextBig();PAUSE=0;close('bigm')},3000)}
+function big(txt,forte){Q.push([txt,forte]);if(Q.length===1)nextBig()}
+function nextBig(){const[txt,forte]=Q[0],o=$('bigm');body('bigm').textContent=txt;o.style.background=forte?'#000e':'#0007';o.style.backdropFilter='none';o.style.color='#fff';o.style.pointerEvents='none';
+ setTimeout(()=>{Q.shift();if(Q.length)return nextBig();close('bigm')},4000)}
 
 function openGift(g){const d=body('gft');el('h2','Presente',d);el('p',g.msg,d);g.skins.forEach(id=>el('div','🎁 '+skName(id),d));
  if(g.c)el('div','🪙 '+g.c.toLocaleString('pt-BR')+' de ouro',d);if(g.d)el('div','💎 '+g.d.toLocaleString('pt-BR')+' diamantes',d);
@@ -1364,12 +1364,12 @@ const row=addRow(1,'<span class="cl">Sistema UI</span><button type="button" styl
 row.style.display='none';row.querySelector('button').onclick=home;
 const _acc=setAcc;setAcc=a=>{_acc(a);ADM=a.adm;RS=a.restr||{};BOX=a.box||[];row.style.display=ADM?'':'none';drawInv()};
 const _msg=onMsg;onMsg=m=>{
- if(m.t==='bb')return big(m.m);
+ if(m.t==='big')return big(m.m,m.forte);
  if(m.t==='box'){BOX=m.box;return drawInv()}
  if(m.t==='admr'){if(last)last.textContent=m.m;return toast(m.m)}
  if(m.t==='admw'){if(who)who.textContent=m.name?'Player: '+m.name:'ID não encontrado';return}
  if(m.t==='restr'){if(NET&&inMatch()&&RS.on)toMenu(true);return toast('Sua conta recebeu uma atualização de advertência.')}
- if(m.t==='ban'){LS.x1t='';LS.x1u='';if(inMatch())toMenu(false);PAUSE=1;const d=body('bigm');el('p',m.m,d);btn(d,'OK',()=>location.reload());return}
+ if(m.t==='ban'){LS.x1t='';LS.x1u='';if(inMatch())toMenu(false);PAUSE=1;$('bigm').style.pointerEvents='auto';const d=body('bigm');el('p',m.m,d);btn(d,'OK',()=>location.reload());return}
  _msg(m)};
 
 /* trava os modos proibidos */
@@ -1401,5 +1401,26 @@ const om_=onMsg;onMsg=m=>{const a=m.acc;if(a&&a.titles){MT_={titles:a.titles,tit
 const sh_=show;show=id=>{sh_(id);tov.style.display='none';if(id==='rkg'){send({t:'rank'});drawRank()}};
 {const s=$('lstart');s.className='';s.style.cssText+=';height:80px;border:0;color:#fff;font:900 12px sans-serif;text-indent:-999px;overflow:hidden;background:url('+A('btn_start.webp')+') center/contain no-repeat';
  const w=$('lwait');w.textContent='';w.style.cssText+=';width:min(60vw,360px);height:80px;background:url('+A('btn_wait.webp')+') center/contain no-repeat'}
+</script>
+<script>
+/* cor do time, nick + triângulo, Papai Noel e senha do dono */
+let noelMe=[0,0];
+const tags=new Map(),V=new THREE.Vector3();
+function hat(){const g=new THREE.Group(),M=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8}),add=(geo,c,y,z)=>{const m=new THREE.Mesh(geo,M(c));m.position.set(0,y,z||0);g.add(m)};
+ add(new THREE.ConeGeometry(.17,.36,16),0xd3121f,.3);add(new THREE.TorusGeometry(.165,.045,8,20).rotateX(Math.PI/2),0xffffff,.13);add(new THREE.SphereGeometry(.06,10,8),0xffffff,.5);add(new THREE.SphereGeometry(.11,12,10),0xffffff,-.14,.13);return g}
+(function tick(){requestAnimationFrame(tick);const on=document.body.classList.contains('m');
+ for(const[b,o]of tags)if(!bots.includes(b)){o.e.remove();if(o.h)S.remove(o.h);tags.delete(b)}
+ for(const b of bots){let o=tags.get(b);
+  if(!o){const e=document.createElement('div');e.style.cssText='position:fixed;z-index:5;pointer-events:none;transform:translate(-50%,-100%);text-align:center;font:700 12px sans-serif;text-shadow:0 0 3px #000,0 1px 2px #000;white-space:nowrap;display:none';document.body.appendChild(e);
+   o={e};b.g.traverse(x=>{if(!o.head&&x.isBone&&/head|cabe/i.test(x.name))o.head=x});
+   const p=NET&&NET.players.find(p=>p.idx===b.idx);if(p&&p.noel){o.h=hat();S.add(o.h)}tags.set(b,o)}
+  const alive=on&&b.alive&&!b.gone;if(o.head)o.head.getWorldPosition(V);else V.set(b.x,b.y+1.6,b.z);
+  if(o.h){o.h.visible=alive;o.h.position.copy(V);o.h.rotation.y=b.h||0}
+  let see=alive;if(see){V.y+=.45;const c=cam.position,dx=V.x-c.x,dy=V.y-c.y,dz=V.z-c.z,l=Math.hypot(dx,dy,dz)||1,hit=cast(c.x,c.y,c.z,dx/l,dy/l,dz/l,l);see=!hit||hit.distance>l-.6;V.project(cam);see=see&&V.z<1}
+  o.e.style.display=see?'block':'none';if(see){o.e.style.left=(V.x+1)*innerWidth/2+'px';o.e.style.top=(1-V.y)*innerHeight/2+'px';o.e.style.color=b.team&&b.team===MYT?'#4da3ff':'#ff3b3b';
+   const n=b.name||'Bot';if(o.n!==n){o.n=n;o.e.innerHTML=esc(n)+'<br>▼'}}}})();
+const nb=document.createElement('button');nb.className='mini2';
+const dt_=drawTitles;drawTitles=()=>{dt_();if(noelMe[0]){nb.textContent='Papai Noel: '+(noelMe[1]?'ligado':'desligado');tov.prepend(nb)}};nb.onclick=()=>send({t:'noel'});
+const om2=onMsg;onMsg=m=>{if(m.acc)noelMe=[m.acc.noel,m.acc.noel_on];om2(m)};
 </script>
 </body></html>
