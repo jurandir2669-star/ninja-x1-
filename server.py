@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(ROOT, 'accounts.json')
 DB_URL = os.environ.get('DATABASE_URL', '')
 ARMAS = {0: (14, 0.07), 1: (34, 0.38)}   # G36C, SL8 -> (dano no corpo, intervalo minimo em s). Cabeca = dano x2
-VITORIAS = 3                              # melhor de 5 rounds
+VITORIAS = 4                              # até 6 rounds; 3x3 vai pro 7º
 IMUNE = 1.0                               # segundos de imunidade (todo mundo) assim que o round começa ("JÁ!")
 USER_RE = re.compile(r'^[A-Za-z0-9_]{3,16}$')
 # v14: armas novas. Cada arma tem um slot (0 = principal, 1 = secundária) e (dano no corpo, intervalo mínimo em s).
@@ -75,7 +75,7 @@ except ValueError:
 XT_WAIT = 10
 XT_NAMES = (['Kenji', 'Aiko', 'Ryu', 'Hana'], ['Viper', 'Ghost', 'Kuro', 'Raze'])
 XT_LV = [2, 3, 2, 1]
-BOT_DANO = 10                             # dano do bot por acerto (cabeça = x2)
+BOT_DANO = 6                              # dano do bot por acerto (cabeça = x2)
 xq = []                                   # fila do X-Treino: [jogador, hora que entrou]
 
 
@@ -221,7 +221,7 @@ WN = {'g36c': 'G36', 'ump45': 'UMP', 'sl8': 'SL8', 'fx9d': 'Pistola', 'bnl': 'Do
 TITLES = {f'{t}_{w}': f'Rei da {n}' + (' (ouro)' if t == 'o' else '') for t in 'ro' for w, n in WN.items()}
 TITLES.update(cranio='Esmaga Crânio', almas='Cheio de Almas', arena='Rei da Arena', medo='Amedrontador', caos='Rei do Caos')
 CATS = list(WN) + ['w', 'rp']
-DUO = (0, 1, 4, 5)
+DUO = range(8)
 
 
 def val(a, c):
@@ -314,7 +314,7 @@ class Room:
 
     def state(s):
         return {'id': s.id, 'host': s.host.code, 'busy': bool(s.match),
-                'slots': [{'code': p.code, 'name': p.name, 'role': p.role, 'title': p.acc.get('title', '')} if p else None for p in s.slots]}
+                'slots': [{'code': p.code, 'name': p.name, 'role': p.role, 'title': p.acc.get('title', ''), 'eq': p.acc.get('eq'), 'noel': p.acc.get('noel_on', 0)} if p else None for p in s.slots]}
 
     async def push(s):
         st = s.state()
@@ -336,6 +336,12 @@ class Match:
                     tm = 0 if i < 4 else 1
                     s.bots.append(Bot(i, XT_NAMES[tm][n[tm] % 4], XT_LV[n[tm] % 4]))
                     n[tm] += 1
+        s.act = time.time()
+        if not r.xt:                      # um lado vazio: completa com bots
+            for side in (0, 4):
+                if not any(r.slots[side:side + 4]):
+                    s.mode = 'Squad'
+                    s.bots += [Bot(side + i, XT_NAMES[side // 4][i], XT_LV[i]) for i in range(len(s.pl))]
         for q in s.pl:
             q.idx = r.slots.index(q)
             q.team = 1 if q.idx < 4 else 2
@@ -361,8 +367,16 @@ class Match:
         info += [{'idx': b.idx, 'code': '', 'name': b.name, 'team': b.team, 'role': '', 'bot': 1, 'lv': b.lv} for b in s.bots]
         for q in s.pl:
             await q.send(t='match', players=info, you=q.idx, host=s.host.idx, xt=1 if s.r.xt else 0)
+        asyncio.create_task(s.parado())
         await asyncio.sleep(1)
         await s.round_start()
+
+    async def parado(s):                  # 2min30 sem ninguém fazer nada = empate
+        while s.alive:
+            await asyncio.sleep(5)
+            if s.alive and time.time() - s.act > 150:
+                await s.bc(t='big', m='Partida parada por 2 minutos e meio: deu empate!')
+                await s.finish(0)
 
     async def round_start(s):
         if not s.alive:
@@ -410,7 +424,7 @@ class Match:
             st['w'] += 1 if won else 0
             st['k'] += q.mk
             st['hs'] += q.mhs
-            st['rp'] += (30 if won else 8) + 3 * q.mk + 2 * q.mhs
+            st['rp'] += ((30 if won else 8) + 3 * q.mk + 2 * q.mhs) * (5 if st['rp'] < 300 else 1)   # fácil até Ouro
             wk = st.setdefault('wk', {})
             for g, n in q.wk.items():
                 wk[g] = wk.get(g, 0) + n
@@ -428,7 +442,8 @@ class Match:
     async def finish(s, win):
         s.alive = False
         await s.bc(t='end', w=win, sc=s.w)
-        await s.record(win)
+        if win:
+            await s.record(win)
         s.r.match = None
         for q in s.pl:
             q.match, q.state = None, 'lobby'
@@ -456,7 +471,7 @@ class Match:
             dano = 100                    # menu cheat: hit kill
         if now - p.last < (0.02 if p.ck.get('rf') else gap * 0.6):      # anti-metralhadora (tiro rápido libera)
             return
-        p.last = now
+        p.last = s.act = now
         try:
             h = int(m.get('h', 0))
         except (TypeError, ValueError):
@@ -627,8 +642,11 @@ async def xq_tick():
 
 async def room_invite(p, to):
     r = p.room
+    if not r:                             # convite direto da tela de amigos
+        await room_new(p)
+        r = p.room
     if not r or r.match:
-        return await toast(p, 'Entre numa sala primeiro.')
+        return await toast(p, 'Não dá para convidar agora.')
     if all(r.slots[i] for i in DUO):
         return await toast(p, 'A sala está cheia.')
     q = players.get(to)
@@ -652,7 +670,7 @@ async def room_accept(p, rid):
     if p.room and p.room is not r:
         await room_leave(p)
     cnt = [sum(1 for q in r.slots[:4] if q), sum(1 for q in r.slots[4:] if q)]
-    order = list(range(8)) if cnt[0] <= cnt[1] else list(range(4, 8)) + list(range(4))
+    order = list(range(8))              # amigo entra no mesmo time (squad)
     slot = next(i for i in order if i in DUO and r.slots[i] is None)
     r.slots[slot], p.room, p.state = p, r, 'lobby'
     await send_invs(p)
@@ -663,8 +681,6 @@ async def room_start(p):
     r = p.room
     if not r or r.host is not p or r.match:
         return
-    if not any(r.slots[:4]) or not any(r.slots[4:]):
-        return await toast(p, 'Precisa de pelo menos 1 jogador em cada equipe.')
     r.match = Match(r)
     asyncio.create_task(r.match.run())
 
@@ -1093,7 +1109,14 @@ async def handle(p, m):
     elif t == 'out':
         a['tokens'] = [x for x in a['tokens'] if x != tokh(str(m.get('tok', '')))]
         await store.put(a)
+    elif t == 'emo':
+        if p.room and not p.match and m.get('i') in (0, 1, 2, 3):
+            for q in p.room.members():
+                if q is not p:
+                    await q.send(t='emo', code=p.code, i=m['i'])
     elif t == 'st' and p.match:
+        if m.get('p') != getattr(p, 'pos', None):
+            p.pos, p.match.act = m.get('p'), time.time()
         await p.match.bc(skip=p, **{**m, 'i': p.idx})
     elif t == 'sh' and p.match:
         await p.match.shot(p, m)
