@@ -210,7 +210,64 @@ async def full_snap(a):
     return {'adm': 1 if a['user'] == ADM_USER else 0, 'restr': restr_of(a), 'box': a.get('box', []), 'code': a['code'], 'name': a['name'], 'wallet': a['wallet'], 'own': a['own'], 'eq': a['eq'],
             'role': role_of(a['user']), 'friends': await names(a['friends']), 'reqs': reqs_of(a),
             'stats': a.get('stats') or {'k': 0, 'hs': 0, 'm': 0, 'w': 0, 'rp': 0}, 'hist': a.get('hist', []),
-            'news': a.get('news', []), 'inf': a.get('inf') or {}, 'ck': 1 if a.get('ck') else 0}
+            'news': a.get('news', []), 'title': a.get('title', ''),
+            'titles': list(TITLES) if a['user'] == ADM_USER else a.get('titles', []), 'inf': a.get('inf') or {}, 'ck': 1 if a.get('ck') else 0}
+
+
+# títulos de glória e ranking
+WN = {'g36c': 'G36', 'ump45': 'UMP', 'sl8': 'SL8', 'fx9d': 'Pistola', 'bnl': 'Doze'}
+TITLES = {f'{t}_{w}': f'Rei da {n}' + (' (ouro)' if t == 'o' else '') for t in 'ro' for w, n in WN.items()}
+TITLES.update(cranio='Esmaga Crânio', almas='Cheio de Almas', arena='Rei da Arena', medo='Amedrontador', caos='Rei do Caos')
+CATS = list(WN) + ['w', 'rp']
+DUO = (0, 1, 4, 5)
+
+
+def val(a, c):
+    st = a.get('stats') or {}
+    return (st.get('wk') or {}).get(c, 0) if c in WN else st.get(c, 0)
+
+
+async def all_accounts():
+    d = {}
+    if store.pool:
+        for r in await store._db(store.pool.fetch, 'SELECT username, data FROM accounts'):
+            d[r['username']] = json.loads(r['data'])
+    d.update(store.cache)
+    # contas da equipe e banidas ficam fora do ranking
+    return [a for u, a in d.items() if u not in STAFF and u not in SPECIAL and not a.get('ban')]
+
+
+def leader(accs, c):
+    top = sorted(accs, key=lambda a: val(a, c), reverse=True)[:2]
+    if not top or val(top[0], c) <= 0 or (len(top) > 1 and val(top[1], c) == val(top[0], c)):
+        return None                        # empate não conta como top 1
+    return top[0]['user']
+
+
+async def award(a, accs, q=None):
+    st = a.get('stats') or {}
+    k, tops = st.get('k', 0), [leader(accs, c) == a['user'] for c in CATS]
+    ok = [f'{t}_{w}' for w in WN for t, n in (('r', 100), ('o', 500)) if val(a, w) >= n]
+    ok += [t for t, c in (('cranio', st.get('hs', 0) >= 200), ('almas', k >= 200),
+                          ('arena', k >= 200 and leader(accs, 'xw') == a['user']),
+                          ('medo', k >= 500 and any(tops)), ('caos', all(tops))) if c]
+    new = [t for t in ok if t not in a.get('tgot', [])]
+    for t in new:
+        a.setdefault('tgot', []).append(t)
+        a.setdefault('box', []).append({'id': secrets.token_hex(6), 'skins': [], 'c': 0, 'd': 0, 'titles': [t],
+                                        'msg': 'Você conquistou o título ' + TITLES[t] + '! Abra o presente.'})
+    if new:
+        await store.put(a)
+        if q:
+            await q.send(t='box', box=a['box'])
+            await toast(q, 'Novo título! Veja o presente nos convites.')
+
+
+async def ranking(p):
+    accs = await all_accounts()
+    await award(p.acc, accs, p)
+    out = {c: [[a['name'], val(a, c)] for a in sorted(accs, key=lambda a: val(a, c), reverse=True)[:10] if val(a, c) > 0] for c in CATS}
+    await p.send(t='rank', r=out)
 
 
 # ------------------------------------------------------------------ jogador / sala / partida
@@ -255,7 +312,7 @@ class Room:
 
     def state(s):
         return {'id': s.id, 'host': s.host.code, 'busy': bool(s.match),
-                'slots': [{'code': p.code, 'name': p.name, 'role': p.role} if p else None for p in s.slots]}
+                'slots': [{'code': p.code, 'name': p.name, 'role': p.role, 'title': p.acc.get('title', '')} if p else None for p in s.slots]}
 
     async def push(s):
         st = s.state()
@@ -281,6 +338,7 @@ class Match:
             q.idx = r.slots.index(q)
             q.team = 1 if q.idx < 4 else 2
             q.state, q.match, q.hp, q.mk, q.mhs = 'match', s, 100, 0, 0
+            q.wk, q.gun = {}, ''
 
     def units(s):
         return s.pl + s.bots
@@ -351,11 +409,19 @@ class Match:
             st['k'] += q.mk
             st['hs'] += q.mhs
             st['rp'] += (30 if won else 8) + 3 * q.mk + 2 * q.mhs
+            wk = st.setdefault('wk', {})
+            for g, n in q.wk.items():
+                wk[g] = wk.get(g, 0) + n
+            if won and s.mode == '1x1':
+                st['xw'] = st.get('xw', 0) + 1
             h = a.setdefault('hist', [])
             h.insert(0, {'ts': int(time.time()), 'mode': s.mode, 'w': won, 'k': q.mk, 'hs': q.mhs})
             del h[30:]
             await store.put(a)
             await q.send(t='stats', stats=st, hist=h)
+        accs = await all_accounts()
+        for q in s.pl:
+            await award(q.acc, accs, q)
 
     async def finish(s, win):
         s.alive = False
@@ -378,6 +444,9 @@ class Match:
             wt = wtype(p.acc['eq'][w])
             if WSLOT.get(wt) == w:
                 dano, gap = WSTAT[wt]
+                p.gun = wt
+            else:
+                p.gun = 'sl8' if w else 'g36c'
         except (TypeError, KeyError, IndexError, AttributeError):
             pass
         now = time.time()
@@ -409,6 +478,8 @@ class Match:
             if v.hp <= 0:
                 if p in s.pl:
                     p.mk += 1
+                    g = p.gun or 'g36c'
+                    p.wk[g] = p.wk.get(g, 0) + 1
                     p.mhs += 1 if head else 0
                 await s.bc(t='kill', k=p.idx, v=v.idx)
                 asyncio.create_task(s.check())
@@ -556,7 +627,7 @@ async def room_invite(p, to):
     r = p.room
     if not r or r.match:
         return await toast(p, 'Entre numa sala primeiro.')
-    if None not in r.slots:
+    if all(r.slots[i] for i in DUO):
         return await toast(p, 'A sala está cheia.')
     q = players.get(to)
     if to not in p.acc['friends'] or not q or q.state in ('match', 'queue'):
@@ -573,14 +644,14 @@ async def room_accept(p, rid):
     r = rooms.get(rid)
     p.inv.pop(rid, None)
     xq_remove(p)
-    if not r or r.xt or r.match or None not in r.slots or p.state == 'match':
+    if not r or r.xt or r.match or all(r.slots[i] for i in DUO) or p.state == 'match':
         await send_invs(p)
         return await toast(p, 'Essa sala não está mais disponível.')
     if p.room and p.room is not r:
         await room_leave(p)
     cnt = [sum(1 for q in r.slots[:4] if q), sum(1 for q in r.slots[4:] if q)]
     order = list(range(8)) if cnt[0] <= cnt[1] else list(range(4, 8)) + list(range(4))
-    slot = next(i for i in order if r.slots[i] is None)
+    slot = next(i for i in order if i in DUO and r.slots[i] is None)
     r.slots[slot], p.room, p.state = p, r, 'lobby'
     await send_invs(p)
     await r.push()
@@ -906,9 +977,10 @@ async def admin(p, m):
     elif op == 'gift':
         skins = [x for x in m.get('skins', []) if x in SKINS]
         c, d = clamp(m.get('c')), clamp(m.get('d'))
-        if not (skins or c or d):
-            return await out(False, 'Escolha uma skin, ouro ou diamantes.')
-        a.setdefault('box', []).append({'id': secrets.token_hex(6), 'skins': skins, 'c': c, 'd': d,
+        titles = [x for x in m.get('titles', []) if x in TITLES]
+        if not (skins or c or d or titles):
+            return await out(False, 'Escolha uma skin, título, ouro ou diamantes.')
+        a.setdefault('box', []).append({'id': secrets.token_hex(6), 'skins': skins, 'c': c, 'd': d, 'titles': titles,
                                         'msg': txt or 'O player CEO Full te deu este presente, abra!'})
         if q:
             await q.send(t='box', box=a['box'])
@@ -926,6 +998,7 @@ async def gift_open(p, gid):
         return
     a['box'] = [x for x in a['box'] if x is not g]
     a['own'] = clean_own(list(a['own']) + g['skins'])
+    a['titles'] = sorted(set(a.get('titles', [])) | set(g.get('titles', [])))
     for k in ('c', 'd'):
         a['wallet'][k] = clamp(a['wallet'].get(k, 0) + g[k])
     pin_inf(a)
@@ -939,6 +1012,17 @@ async def handle(p, m):
     a = p.acc
     if t == 'adm':
         return await admin(p, m)
+    if t == 'rank':
+        return await ranking(p)
+    if t == 'title':
+        tid = str(m.get('id', ''))
+        if not tid or (tid in TITLES and (tid in a.get('titles', []) or a['user'] == ADM_USER)):
+            a['title'] = tid
+            await store.put(a)
+            await p.send(t='acc', acc=await full_snap(a))
+            if p.room and not p.room.xt:
+                await p.room.push()
+        return
     if t == 'gop':
         return await gift_open(p, str(m.get('id', '')))
     if t in ('rc', 'ra', 'rs', 'xq') and 'on' in restr_of(a):
@@ -955,7 +1039,7 @@ async def handle(p, m):
         await send_invs(p)
     elif t == 'rm':
         r, sl = p.room, m.get('slot')
-        if r and not r.match and isinstance(sl, int) and 0 <= sl < 8 and r.slots[sl] is None:
+        if r and not r.match and isinstance(sl, int) and sl in DUO and r.slots[sl] is None:
             r.slots[r.slots.index(p)] = None
             r.slots[sl] = p
             await r.push()
