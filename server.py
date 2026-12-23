@@ -168,6 +168,54 @@ def clean_own(o):
     return sorted(o | DEF_OWN)
 
 
+# ---------------------------------------------------------------- anti-cheat (o servidor confere, não confia no jogo)
+PRECO = {'camo': 499, 'neon': 599, 'magma': 799, 'sangue': 799, 'ouro': 999}
+TETO = {'c': 5000, 'd': 300}              # máximo ganho offline por hora
+FALHAS = {}
+
+
+def salvar(a, m):
+    """carteira e skins enviadas pelo jogo: limita o ganho e cobra as skins novas. False = corrigiu algo"""
+    d, c, own = clamp(m.get('d')), clamp(m.get('c')), clean_own(m.get('own'))
+    if a['user'] in STAFF or a['user'] in SPECIAL:
+        a['wallet'], a['own'] = {'d': d, 'c': c}, own
+        return True
+    now, g = time.time(), a.get('ganho')
+    if not g or now - g['t'] > 3600:
+        g = a['ganho'] = {'t': now, 'c': 0, 'd': 0}
+    w, ok = a['wallet'], True
+    novas = [s for s in own if s not in a['own'] and s not in DEF_OWN]
+    custo = sum(PRECO.get(s.split('_')[1], 10 ** 7) for s in novas)   # natal não se compra
+    if d + custo > w.get('d', 0) + TETO['d'] - g['d']:
+        ok, own, d, custo = False, a['own'], min(d, w.get('d', 0)), 0
+    if c > w.get('c', 0) + TETO['c'] - g['c']:
+        ok, c = False, w.get('c', 0)
+    g['d'] += max(0, d + custo - w.get('d', 0))
+    g['c'] += max(0, c - w.get('c', 0))
+    a['wallet'], a['own'] = {'d': d, 'c': c}, own
+    return ok
+
+
+def vetor(v):
+    ok = isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) and abs(x) < 10000 for x in v)
+    return v if ok else None
+
+
+def anda(p, m):
+    """recusa teleporte e velocidade impossível durante a luta"""
+    s, pos, now = p.match, vetor(m.get('p')), time.time()
+    if not pos:
+        return False
+    old = getattr(p, 'pos', None)
+    if s.phase == 'fight' and old and not p.ck:
+        if ((pos[0] - old[0]) ** 2 + (pos[2] - old[2]) ** 2) ** 0.5 > 14 * (now - p.pos_t) + 3:
+            return False
+    if pos != old:
+        s.act = now
+    p.pos, p.pos_t = pos, now
+    return True
+
+
 def clean_eq(e, own):
     e = e if isinstance(e, list) and len(e) == 2 else DEF_EQ
     return [e[i] if isinstance(e[i], str) and e[i] in own and WSLOT.get(wtype(e[i])) == i else DEF_EQ[i] for i in (0, 1)]
@@ -452,6 +500,20 @@ class Match:
         else:
             await s.r.push()
 
+    def mira(s, p, m, tg):
+        """o tiro saiu de onde o jogador está e passa perto do alvo?"""
+        o, d = vetor(m.get('o')), vetor(m.get('d'))
+        v = next((q for q in s.units() if q.idx == tg), None)
+        eu, alvo = getattr(p, 'pos', None), getattr(v, 'pos', None)
+        if not (o and d and eu and alvo):
+            return False
+        n = sum(x * x for x in d) ** 0.5
+        if not 0.9 < n < 1.1 or (o[0] - eu[0]) ** 2 + (o[2] - eu[2]) ** 2 > 16:
+            return False
+        r = [alvo[0] - o[0], alvo[1] + 1 - o[1], alvo[2] - o[2]]
+        t = sum(r[i] * d[i] / n for i in range(3))
+        return 0 < t < 95 and sum(x * x for x in r) - t * t < 4
+
     async def shot(s, p, m):
         if s.phase != 'fight' or p.hp <= 0:
             return
@@ -477,6 +539,8 @@ class Match:
         except (TypeError, ValueError):
             h = 0
         tg = m.get('tg', -1)
+        if h in (1, 2) and not p.ck and not s.mira(p, m, tg):
+            h = 0                          # tiro impossível: sem dano
         await s.bc(skip=p, t='shot', i=p.idx, o=m.get('o'), d=m.get('d'), w=w, h=h, tg=tg)
         if h in (1, 2):
             await s.hit(p, tg, dano * (2 if h == 2 else 1), h == 2)
@@ -511,7 +575,7 @@ class Match:
             return
         b = next((x for x in s.bots if x.idx == i), None)
         now = time.time()
-        if not b or b.hp <= 0 or now - b.last < 0.06:
+        if not b or b.hp <= 0 or now - b.last < 0.2:
             return
         b.last = now
         tg = m.get('tg', -1)
@@ -522,6 +586,11 @@ class Match:
     async def bot_state(s, p, m):
         b = m.get('b')
         if p is s.host and isinstance(b, list) and len(b) <= 8:
+            for e in b:
+                if isinstance(e, list) and len(e) > 3:
+                    for x in s.bots:
+                        if x.idx == e[0]:
+                            x.pos = vetor(e[1:4])
             await s.bc(skip=p, t='bst', b=b)
 
 
@@ -766,6 +835,7 @@ async def login_ok(p, a, tok):
             await old.ws.close()
         except Exception:
             pass
+    FALHAS.pop(a['user'], None)
     p.acc, p.code, p.name, p.role = a, a['code'], a['name'], role_of(a['user'])
     players[p.code] = p
     await p.send(t='auth', ok=True, user=a['user'], token=tok, acc=await full_snap(a), persist=bool(store.pool))
@@ -786,6 +856,11 @@ async def do_auth(p, m):
         return await auth_err(p, 'Usuário: 3 a 16 letras ou números. Senha: mínimo 4.')
     await asyncio.sleep(0.3)   # atrapalha tentativas em massa
     a = await store.get(user)
+    if t == 'log':                         # 8 tentativas a cada 5 minutos por conta
+        f = [x for x in FALHAS.get(user.lower(), []) if time.time() - x < 300]
+        if len(f) >= 8:
+            return await auth_err(p, 'Muitas tentativas. Espere 5 minutos.')
+        FALHAS[user.lower()] = f + [time.time()]
     if t == 'reg':
         if user.lower() in STAFF or user.lower() in SPECIAL or user.lower() == GIFT_USER:
             return await auth_err(p, 'Esse nome é reservado.')
@@ -1090,11 +1165,12 @@ async def handle(p, m):
     elif t == 'fr':
         await f_remove(p, str(m.get('to', '')))
     elif t == 'sv':
-        a['wallet'] = {'d': clamp(m.get('d')), 'c': clamp(m.get('c'))}
-        a['own'] = clean_own(m.get('own'))
+        certo = salvar(a, m)
         a['eq'] = clean_eq(m.get('eq'), a['own'])
         pin_inf(a)
         dirty.add(a['user'])
+        if not certo:
+            await p.send(t='acc', acc=await full_snap(a))
     elif t == 'ck':
         p.ck = {k: bool(m.get(k)) for k in ('god', 'ohk', 'rf')} if a.get('ck') else {}
     elif t == 'me':
@@ -1108,8 +1184,8 @@ async def handle(p, m):
                 if q is not p:
                     await q.send(t='emo', code=p.code, i=m['i'])
     elif t == 'st' and p.match:
-        if m.get('p') != getattr(p, 'pos', None):
-            p.pos, p.match.act = m.get('p'), time.time()
+        if not anda(p, m):
+            return
         await p.match.bc(skip=p, **{**m, 'i': p.idx})
     elif t == 'sh' and p.match:
         await p.match.shot(p, m)
@@ -1131,10 +1207,17 @@ async def ws_handler(req):
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=2 ** 16)
     await ws.prepare(req)
     p = P(ws)
+    seg, qtd = 0, 0
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
                 continue
+            if int(time.time()) != seg:
+                seg, qtd = int(time.time()), 0
+            qtd += 1
+            if qtd > 90:                    # inundação de mensagens: derruba
+                await ws.close()
+                break
             try:
                 m = json.loads(msg.data)
                 if not isinstance(m, dict):
@@ -1195,7 +1278,7 @@ async def asset(req):
     n = os.path.basename(req.match_info['n'])
     for d in (os.path.join(ROOT, 'assets'), ROOT):
         f = os.path.join(d, n)
-        if os.path.isfile(f) and n not in ('server.py', 'accounts.json'):
+        if os.path.isfile(f) and n.lower().endswith(('.glb', '.webp', '.png', '.jpg', '.jpeg', '.mp3', '.mp4', '.ogg', '.wav')):
             return web.FileResponse(f, headers={'Cache-Control': 'public, max-age=86400'})
     raise web.HTTPNotFound()
 
